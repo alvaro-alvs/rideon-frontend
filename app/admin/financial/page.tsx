@@ -9,8 +9,10 @@ import {
   CreditCard,
   FileText,
   Layers,
+  PartyPopper,
   Pencil,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
   Trash2,
@@ -19,9 +21,11 @@ import {
 } from "lucide-react";
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
+import { AdhesionWorkspaceTab } from "@/app/admin/financial/components/adhesion-workspace-tab";
 import { ChargeModal } from "@/app/admin/financial/components/charge-modal";
 import { PlansTab } from "@/app/admin/financial/components/plans-tab";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { billingCommands } from "@/hooks/use-onboarding-cqrs";
 import { isMasterAdmin, isPlatformOrTenantAdmin } from "@/lib/auth";
 import {
   formatBillingCycleLabel,
@@ -72,7 +76,27 @@ export default function AdminFinancialPage() {
   const router = useRouter();
   const currentUser = useCurrentUser();
 
-  const [activeTab, setActiveTab] = useState<"customers" | "plans">("customers");
+  const [activeTab, setActiveTab] = useState<
+    "adhesion" | "customers" | "plans"
+  >(() => {
+    if (typeof window === "undefined") return "adhesion";
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("rider_id")) return "adhesion";
+    const qTab = sp.get("tab");
+    if (qTab === "customers" || qTab === "plans" || qTab === "adhesion") {
+      return qTab;
+    }
+    return "adhesion";
+  });
+  const [focusRiderId, setFocusRiderId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("rider_id");
+  });
+  const [adhesionRefreshTick, setAdhesionRefreshTick] = useState(0);
+  const [adhesionReadyCount, setAdhesionReadyCount] = useState<number | null>(
+    null,
+  );
+
   const [data, setData] = useState<ManagerCustomersBillingResponse | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [tenants, setTenants] = useState<TenantItem[]>([]);
@@ -81,17 +105,23 @@ export default function AdminFinancialPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | ComplianceStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | ComplianceStatus>(
+    "all",
+  );
 
   // Create / Edit charge modal
-  const [selectedCustomer, setSelectedCustomer] = useState<CustomerBillingSummary | null>(null);
+  const [selectedCustomer, setSelectedCustomer] =
+    useState<CustomerBillingSummary | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<InvoiceItem | null>(null);
 
   // Customer charges list modal (Edit / Delete)
-  const [chargesCustomer, setChargesCustomer] = useState<CustomerBillingSummary | null>(null);
+  const [chargesCustomer, setChargesCustomer] =
+    useState<CustomerBillingSummary | null>(null);
   const [customerInvoices, setCustomerInvoices] = useState<InvoiceItem[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
-  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
+  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(
+    null,
+  );
 
   const userRole =
     currentUser.status === "authenticated" ? currentUser.user.role : undefined;
@@ -111,10 +141,28 @@ export default function AdminFinancialPage() {
   const loadPlans = useCallback(async () => {
     setPlansLoading(true);
     try {
-      const res = await fetch("/api/admin/financial/plans", { cache: "no-store" });
+      const res = await fetch("/api/admin/financial/plans", {
+        cache: "no-store",
+      });
       const body = await res.json().catch(() => null);
       if (res.ok) {
-        setPlans(Array.isArray(body?.plans) ? body.plans : []);
+        const loaded = Array.isArray(body?.plans) ? body.plans : [];
+        if (loaded.length === 0) {
+          try {
+            await billingCommands.seedPresets(false);
+            const retryRes = await fetch("/api/admin/financial/plans", {
+              cache: "no-store",
+            });
+            const retryBody = await retryRes.json().catch(() => null);
+            if (retryRes.ok && Array.isArray(retryBody?.plans)) {
+              setPlans(retryBody.plans);
+              return;
+            }
+          } catch {
+            // ignore if user lacks plan-seed permission
+          }
+        }
+        setPlans(loaded);
       }
     } catch {
       // Keep existing plans on transient failure
@@ -128,10 +176,14 @@ export default function AdminFinancialPage() {
     else setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/financial/customers", { cache: "no-store" });
+      const res = await fetch("/api/admin/financial/customers", {
+        cache: "no-store",
+      });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(body?.error?.message || body?.message || "Erro ao carregar financeiro.");
+        setError(
+          body?.error?.message || body?.message || "Erro ao carregar financeiro.",
+        );
         return;
       }
       setData(body);
@@ -158,7 +210,9 @@ export default function AdminFinancialPage() {
         const body = await res.json().catch(() => null);
         if (!active) return;
         if (!res.ok) {
-          setError(body?.error?.message || body?.message || "Erro ao carregar financeiro.");
+          setError(
+            body?.error?.message || body?.message || "Erro ao carregar financeiro.",
+          );
           return;
         }
         setData(body);
@@ -173,9 +227,24 @@ export default function AdminFinancialPage() {
     fetch("/api/admin/financial/plans", { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json().catch(() => null);
-        if (active && res.ok) {
-          setPlans(Array.isArray(body?.plans) ? body.plans : []);
+        if (!active || !res.ok) return;
+        const loaded = Array.isArray(body?.plans) ? body.plans : [];
+        if (loaded.length === 0) {
+          try {
+            await billingCommands.seedPresets(false);
+            const retryRes = await fetch("/api/admin/financial/plans", {
+              cache: "no-store",
+            });
+            const retryBody = await retryRes.json().catch(() => null);
+            if (active && retryRes.ok && Array.isArray(retryBody?.plans)) {
+              setPlans(retryBody.plans);
+              return;
+            }
+          } catch {
+            // ignore
+          }
         }
+        if (active) setPlans(loaded);
       })
       .catch(() => {})
       .finally(() => {
@@ -251,6 +320,7 @@ export default function AdminFinancialPage() {
       if (res.ok) {
         setCustomerInvoices((prev) => prev.filter((i) => i.id !== invoiceId));
         await loadData(true);
+        setAdhesionRefreshTick((t) => t + 1);
       }
     } finally {
       setDeletingInvoiceId(null);
@@ -262,6 +332,12 @@ export default function AdminFinancialPage() {
       await openChargesModal(chargesCustomer);
     }
     await loadData(true);
+    setAdhesionRefreshTick((t) => t + 1);
+  };
+
+  const openCustomerTimeline = (riderId: string) => {
+    setFocusRiderId(riderId);
+    setActiveTab("adhesion");
   };
 
   return (
@@ -273,19 +349,20 @@ export default function AdminFinancialPage() {
           </div>
         )}
 
-        {/* Unified Single Card (Expanded, No Harsh Dividers) */}
-        <div className="w-full rounded-2xl border border-border/70 bg-card p-5 sm:p-7 space-y-6">
+        <div className="w-full space-y-6 rounded-2xl border border-border/70 bg-card p-5 sm:p-7">
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
                 <CreditCard className="size-5 text-primary" />
-                Financeiro
+                Financeiro & Cobranças
               </h1>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                {activeTab === "customers"
-                  ? "Situação cadastral, adimplência e última mensalidade dos clientes."
-                  : "Crie e administre templates de planos para agilizar novas cobranças."}
+                {activeTab === "adhesion"
+                  ? "Jornada de adesão CQRS: equipamentos adquiridos, planos M2M por unidade e timeline passo a passo até o Tudo Pronto!"
+                  : activeTab === "customers"
+                    ? "Situação cadastral, adimplência e histórico de mensalidades dos clientes."
+                    : "Crie e administre planos e valores pré-definidos (contrato, rastreador, instalação e M2M)."}
               </p>
             </div>
             <button
@@ -293,21 +370,50 @@ export default function AdminFinancialPage() {
               onClick={() => {
                 void loadData(true);
                 void loadPlans();
+                setAdhesionRefreshTick((t) => t + 1);
               }}
               disabled={refreshing}
               className="inline-flex items-center gap-2 rounded-xl bg-secondary/70 px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50 cursor-pointer"
             >
-              <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
               Atualizar
             </button>
           </div>
 
-          {/* Section Tabs */}
+          {/* Unified Context Tabs */}
           <div
             role="tablist"
-            aria-label="Módulos do Financeiro"
+            aria-label="Módulos do Financeiro e Cobranças"
             className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3"
           >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "adhesion"}
+              onClick={() => setActiveTab("adhesion")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                activeTab === "adhesion"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "bg-background/50 text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <PartyPopper className="size-3.5" />
+              Cobranças & Adesão
+              {adhesionReadyCount !== null ? (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    activeTab === "adhesion"
+                      ? "bg-black/20 text-white"
+                      : "bg-emerald-500/15 text-emerald-400"
+                  }`}
+                >
+                  {adhesionReadyCount} prontos
+                </span>
+              ) : null}
+            </button>
+
             <button
               type="button"
               role="tab"
@@ -320,7 +426,7 @@ export default function AdminFinancialPage() {
               }`}
             >
               <Users className="size-3.5" />
-              Clientes & Cobranças
+              Adimplência & Mensalidades
               {data ? (
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
@@ -346,7 +452,7 @@ export default function AdminFinancialPage() {
               }`}
             >
               <Layers className="size-3.5" />
-              Planos
+              Planos & Pré-definidos
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                   activeTab === "plans"
@@ -359,7 +465,18 @@ export default function AdminFinancialPage() {
             </button>
           </div>
 
-          {activeTab === "plans" ? (
+          {activeTab === "adhesion" ? (
+            <AdhesionWorkspaceTab
+              plans={plans}
+              focusRiderId={focusRiderId}
+              refreshTrigger={adhesionRefreshTick}
+              onOpenPlansTab={() => setActiveTab("plans")}
+              onBillingMutated={() => loadData(true)}
+              onPortfolioLoaded={(_total, allReady) =>
+                setAdhesionReadyCount(allReady)
+              }
+            />
+          ) : activeTab === "plans" ? (
             <PlansTab
               plans={plans}
               loading={plansLoading}
@@ -371,160 +488,187 @@ export default function AdminFinancialPage() {
             />
           ) : (
             <>
-              {/* Summary KPIs (Clean, borderless on card surface) */}
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-            <div className="py-1">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <Users className="size-4 text-primary" />
-                <span>Total de Clientes</span>
+              {/* Summary KPIs */}
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+                <div className="py-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <Users className="size-4 text-primary" />
+                    <span>Total de Clientes</span>
+                  </div>
+                  <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-foreground">
+                    {data?.total ?? 0}
+                  </p>
+                </div>
+                <div className="py-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <CheckCircle2 className="size-4 text-emerald-400" />
+                    <span>Adimplentes</span>
+                  </div>
+                  <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-emerald-400">
+                    {data?.compliant ?? 0}
+                  </p>
+                </div>
+                <div className="py-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <AlertCircle className="size-4 text-rose-400" />
+                    <span>Inadimplentes</span>
+                  </div>
+                  <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-rose-400">
+                    {data?.overdue ?? 0}
+                  </p>
+                </div>
               </div>
-              <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-foreground">
-                {data?.total ?? 0}
-              </p>
-            </div>
-            <div className="py-1">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <CheckCircle2 className="size-4 text-emerald-400" />
-                <span>Adimplentes</span>
-              </div>
-              <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-emerald-400">
-                {data?.compliant ?? 0}
-              </p>
-            </div>
-            <div className="py-1">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <AlertCircle className="size-4 text-rose-400" />
-                <span>Inadimplentes</span>
-              </div>
-              <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-rose-400">
-                {data?.overdue ?? 0}
-              </p>
-            </div>
-          </div>
 
-          {/* Filters Toolbar */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar cliente por nome ou e-mail..."
-                className="w-full rounded-xl bg-background/60 py-2.5 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1.5 rounded-xl bg-background/50 p-1">
-              {(
-                [
-                  { id: "all", label: "Todos" },
-                  { id: "compliant", label: "Adimplentes" },
-                  { id: "overdue", label: "Inadimplentes" },
-                  { id: "pending", label: "Pendentes" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setStatusFilter(opt.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${statusFilter === opt.id
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                    }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* Filters Toolbar */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar cliente por nome ou e-mail..."
+                    className="w-full rounded-xl bg-background/60 py-2.5 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 rounded-xl bg-background/50 p-1">
+                  {(
+                    [
+                      { id: "all", label: "Todos" },
+                      { id: "compliant", label: "Adimplentes" },
+                      { id: "overdue", label: "Inadimplentes" },
+                      { id: "pending", label: "Pendentes" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setStatusFilter(opt.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        statusFilter === opt.id
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-background/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Cliente</th>
-                  <th className="px-4 py-3">Situação Cadastral</th>
-                  <th className="px-4 py-3">Adimplência</th>
-                  <th className="px-4 py-3">Última Mensalidade</th>
-                  <th className="px-4 py-3 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                {loading ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                      Carregando clientes...
-                    </td>
-                  </tr>
-                ) : filteredCustomers.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                      Nenhum cliente encontrado.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredCustomers.map((c) => {
-                    const isActive = c.registration_status === "active";
-                    return (
-                      <tr key={c.rider_id} className="transition hover:bg-secondary/20">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-foreground">{c.name}</div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {c.email || c.phone || "Sem contato"}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${isActive
-                              ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                              : "border border-border bg-secondary text-muted-foreground"
-                              }`}
-                          >
-                            {isActive ? "Ativo" : "Inativo"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <ComplianceBadge status={c.compliance_status} />
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-foreground">
-                            {formatDate(c.last_paid_at)}
-                          </div>
-                          {c.last_paid_amount_cents ? (
-                            <div className="text-[11px] text-muted-foreground">
-                              {formatCurrencyCents(c.last_paid_amount_cents)} •{" "}
-                              {formatBillingCycleLabel(c.billing_cycle, c.allow_installments)}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openChargesModal(c)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-                            >
-                              <FileText className="size-3" />
-                              Cobranças
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openPaymentModal(c)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-primary hover:text-primary-foreground"
-                            >
-                              <Plus className="size-3" />
-                              Nova cobrança
-                            </button>
-                          </div>
+              {/* Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-background/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-3">Cliente</th>
+                      <th className="px-4 py-3">Situação Cadastral</th>
+                      <th className="px-4 py-3">Adimplência</th>
+                      <th className="px-4 py-3">Última Mensalidade</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {loading ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-4 py-10 text-center text-muted-foreground"
+                        >
+                          Carregando clientes...
                         </td>
                       </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                    ) : filteredCustomers.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-4 py-10 text-center text-muted-foreground"
+                        >
+                          Nenhum cliente encontrado.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCustomers.map((c) => {
+                        const isActive = c.registration_status === "active";
+                        return (
+                          <tr
+                            key={c.rider_id}
+                            className="transition hover:bg-secondary/20"
+                          >
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-foreground">
+                                {c.name}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {c.email || c.phone || "Sem contato"}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                  isActive
+                                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                                    : "border border-border bg-secondary text-muted-foreground"
+                                }`}
+                              >
+                                {isActive ? "Ativo" : "Inativo"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <ComplianceBadge status={c.compliance_status} />
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-foreground">
+                                {formatDate(c.last_paid_at)}
+                              </div>
+                              {c.last_paid_amount_cents ? (
+                                <div className="text-[11px] text-muted-foreground">
+                                  {formatCurrencyCents(c.last_paid_amount_cents)}{" "}
+                                  •{" "}
+                                  {formatBillingCycleLabel(
+                                    c.billing_cycle,
+                                    c.allow_installments,
+                                  )}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openCustomerTimeline(c.rider_id)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20 cursor-pointer"
+                                >
+                                  <Receipt className="size-3" />
+                                  Timeline Adesão
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openChargesModal(c)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:bg-secondary hover:text-foreground cursor-pointer"
+                                >
+                                  <FileText className="size-3" />
+                                  Faturas
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openPaymentModal(c)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-primary hover:text-primary-foreground cursor-pointer"
+                                >
+                                  <Plus className="size-3" />
+                                  Nova cobrança
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </div>
@@ -596,43 +740,55 @@ export default function AdminFinancialPage() {
                       : "text-amber-400";
 
                   return (
-                  <div
-                    key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-3"
-                  >
-                    <div>
-                      <div className="font-semibold text-foreground">
-                        {inv.plan_name} • {formatCurrencyCents(inv.amount_cents)}
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-3"
+                    >
+                      <div>
+                        <div className="font-semibold text-foreground">
+                          {inv.plan_name} •{" "}
+                          {formatCurrencyCents(inv.amount_cents)}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {isPaid ? "Pago em " : "Vencimento "}
+                          {formatDate(
+                            isPaid ? inv.paid_at || inv.due_date : inv.due_date,
+                          )}{" "}
+                          •{" "}
+                          {formatBillingCycleLabel(
+                            inv.billing_cycle,
+                            inv.allow_installments,
+                          )}{" "}
+                          •{" "}
+                          <span className={`font-semibold ${statusColor}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {isPaid ? "Pago em " : "Vencimento "}
-                        {formatDate(isPaid ? (inv.paid_at || inv.due_date) : inv.due_date)} •{" "}
-                        {formatBillingCycleLabel(inv.billing_cycle, inv.allow_installments)} •{" "}
-                        <span className={`font-semibold ${statusColor}`}>
-                          {statusLabel}
-                        </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openEditInvoiceModal(chargesCustomer, inv)
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+                        >
+                          <Pencil className="size-3" />
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingInvoiceId === inv.id}
+                          onClick={() => handleDeleteInvoice(inv.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3" />
+                          {deletingInvoiceId === inv.id
+                            ? "Excluindo..."
+                            : "Excluir"}
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openEditInvoiceModal(chargesCustomer, inv)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-                      >
-                        <Pencil className="size-3" />
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingInvoiceId === inv.id}
-                        onClick={() => handleDeleteInvoice(inv.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3" />
-                        {deletingInvoiceId === inv.id ? "Excluindo..." : "Excluir"}
-                      </button>
-                    </div>
-                  </div>
                   );
                 })}
               </div>

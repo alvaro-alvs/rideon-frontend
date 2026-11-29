@@ -4,6 +4,34 @@ export type BillingCycle = "monthly" | "yearly" | "one_time";
 export type ComplianceStatus = "compliant" | "overdue" | "pending";
 export type InvoiceStatus = "pending" | "paid" | "overdue" | "cancelled";
 
+export type PlanCategory =
+  | "contract_issuance"
+  | "tracker_equipment"
+  | "installation_labor"
+  | "m2m_data_plan"
+  | "general";
+
+export type AdhesionStageKey =
+  | "contract_issuance"
+  | "tracker_equipment"
+  | "installation_labor"
+  | "m2m_data_plan"
+  | "all_ready";
+
+export type AdhesionStageStatus =
+  | "locked"
+  | "current"
+  | "awaiting_payment"
+  | "overdue"
+  | "approved"
+  | "waived";
+
+export type OnboardingStatus =
+  | "not_started"
+  | "in_progress"
+  | "awaiting_payment"
+  | "all_ready";
+
 export type TransparentSDKConfig = {
   provider: GatewayProvider;
   enabled: boolean;
@@ -46,6 +74,10 @@ export type InvoiceItem = {
   tenant_id?: string;
   rider_id: string;
   user_id: string;
+  onboarding_id?: string;
+  stage_key?: AdhesionStageKey;
+  equipment_id?: string;
+  approved_by?: string;
   plan_name: string;
   billing_cycle: BillingCycle;
   amount_cents: number;
@@ -93,6 +125,9 @@ export type BillingPlan = {
   id: string;
   tenant_id?: string | null;
   manager_id?: string | null;
+  category?: PlanCategory;
+  preset_code?: string;
+  is_preset?: boolean;
   name: string;
   description?: string;
   billing_cycle: BillingCycle;
@@ -104,3 +139,141 @@ export type BillingPlan = {
   updated_at: string;
 };
 
+// ── CQRS Adhesion & Billing Read Models ──────────────────────────────────────
+
+export type AcquiredEquipment = {
+  id: string;
+  label: string;
+  tracker_model: string;
+  serial_number?: string;
+  device_id?: string;
+  motorcycle_id?: string;
+  vehicle_plate?: string;
+  equipment_plan_id?: string;
+  equipment_plan_name: string;
+  equipment_amount_cents: number;
+  installation_plan_id?: string;
+  installation_plan_name?: string;
+  installation_amount_cents: number;
+  data_plan_id?: string;
+  data_plan_name: string;
+  data_plan_cycle: BillingCycle;
+  data_plan_amount_cents: number;
+  allow_installments?: boolean;
+  allowed_payment_methods: PaymentMethod[];
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StageChargeView = {
+  invoice_id: string;
+  equipment_id?: string;
+  plan_name: string;
+  billing_cycle: BillingCycle;
+  amount_cents: number;
+  allow_installments?: boolean;
+  installments?: number;
+  status: InvoiceStatus;
+  payment_method: PaymentMethod;
+  allowed_payment_methods: PaymentMethod[];
+  gateway_provider: GatewayProvider;
+  checkout_url?: string;
+  pix_copy_paste?: string;
+  due_date: string;
+  paid_at?: string;
+  approved_by?: string;
+  notes?: string;
+  created_at: string;
+};
+
+export type TimelineStepView = {
+  step_number: number;
+  key: AdhesionStageKey;
+  title: string;
+  subtitle: string;
+  description: string;
+  plan_category: PlanCategory;
+  default_cycle: BillingCycle;
+  status: AdhesionStageStatus;
+  is_green: boolean;
+  unlocked: boolean;
+  waived?: boolean;
+  waived_reason?: string;
+  suggested_amount_cents: number;
+  suggested_label?: string;
+  billed_amount_cents: number;
+  paid_amount_cents: number;
+  open_charges_count: number;
+  allowed_payment_methods: PaymentMethod[];
+  charges: StageChargeView[];
+  approved_at?: string;
+  approved_by?: string;
+};
+
+export type OnboardingReadModel = {
+  id: string;
+  rider_id: string;
+  user_id: string;
+  tenant_id?: string;
+  manager_id?: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  registration_status: string;
+  overall_status: OnboardingStatus;
+  progress_percent: number;
+  completed_stages: number;
+  total_billable_stages: number;
+  active_stage_key: AdhesionStageKey;
+  is_all_ready: boolean;
+  billed_total_cents: number;
+  paid_total_cents: number;
+  pending_total_cents: number;
+  recurring_monthly_cents: number;
+  equipment_count: number;
+  equipments: AcquiredEquipment[];
+  timeline: TimelineStepView[];
+  completed_at?: string;
+  version: number;
+  updated_at: string;
+};
+
+export type OnboardingPortfolioResponse = {
+  total_customers: number;
+  not_started: number;
+  in_progress: number;
+  awaiting_payment: number;
+  all_ready: number;
+  approved_revenue_cents: number;
+  pending_revenue_cents: number;
+  recurring_monthly_cents: number;
+  customers: OnboardingReadModel[];
+};
+
+export type VehicleOptionView = {
+  id: string;
+  display_name: string;
+  license_plate: string;
+  year: number;
+  color: string;
+};
+
+export type DeviceOptionView = {
+  id: string;
+  serial_number: string;
+  protocol: string;
+  status: string;
+  motorcycle_id?: string;
+};
+
+export type CustomerOnboardingDetailResponse = {
+  onboarding: OnboardingReadModel;
+  customer_vehicles: VehicleOptionView[];
+  available_devices: DeviceOptionView[];
+};
+
+export type CatalogPlansResponse = {
+  plans: BillingPlan[];
+  by_category: Partial<Record<PlanCategory, BillingPlan[]>>;
+};

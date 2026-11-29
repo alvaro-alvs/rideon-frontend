@@ -2,7 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { AlertCircle, Building2, Globe, Sparkles, X } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  Cpu,
+  FileSignature,
+  Globe,
+  Layers,
+  Sparkles,
+  Wifi,
+  Wrench,
+  X,
+} from "lucide-react";
 
 import { PaymentMethodsPicker } from "@/app/admin/financial/components/payment-methods-picker";
 import {
@@ -10,37 +21,100 @@ import {
   formatPriceInputFromDigits,
   normalizeSelectedMethods,
   parsePriceInputToCents,
+  PLAN_CATEGORY_LABELS,
 } from "@/lib/financial-format";
 import type {
   BillingCycle,
   BillingPlan,
   PaymentMethod,
+  PlanCategory,
 } from "@/lib/types/financial";
 import type { TenantItem } from "@/lib/types/tenant";
 
 interface PlanModalProps {
   open: boolean;
   editingPlan: BillingPlan | null;
+  defaultCategory?: PlanCategory;
   isMaster: boolean;
   tenants: TenantItem[];
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }
 
+const CATEGORY_OPTIONS: Array<{
+  id: PlanCategory;
+  label: string;
+  defaultCycle: BillingCycle;
+  sampleName: string;
+  sampleReais: string;
+  sampleDesc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: "m2m_data_plan",
+    label: "Plano de Dados M2M",
+    defaultCycle: "monthly",
+    sampleName: "Plano de Dados M2M 4G Multi-Operadora",
+    sampleReais: "R$ 39,90",
+    sampleDesc: "Chip M2M multi-operadora + telemetria em tempo real",
+    icon: Wifi,
+  },
+  {
+    id: "tracker_equipment",
+    label: "Custo do Rastreador",
+    defaultCycle: "one_time",
+    sampleName: "Rastreador Veicular J16 4G LTE (Aquisição)",
+    sampleReais: "R$ 289,00",
+    sampleDesc: "Módulo GPS/GSM 4G homologado Anatel com bloqueio remoto",
+    icon: Cpu,
+  },
+  {
+    id: "installation_labor",
+    label: "Mão de Obra Instalação",
+    defaultCycle: "one_time",
+    sampleName: "Mão de Obra — Instalação Técnica Padrão",
+    sampleReais: "R$ 120,00",
+    sampleDesc: "Instalação oculta, chicote isolado e teste de telemetria",
+    icon: Wrench,
+  },
+  {
+    id: "contract_issuance",
+    label: "Emissão de Contrato",
+    defaultCycle: "one_time",
+    sampleName: "Taxa de Emissão e Registro de Contrato",
+    sampleReais: "R$ 49,90",
+    sampleDesc: "Formalização jurídica da adesão e termos de responsabilidade",
+    icon: FileSignature,
+  },
+  {
+    id: "general",
+    label: "Geral / Outros",
+    defaultCycle: "monthly",
+    sampleName: "Plano Personalizado",
+    sampleReais: "R$ 99,90",
+    sampleDesc: "Cobrança geral configurada pelo gestor",
+    icon: Layers,
+  },
+];
+
 export function PlanModal({
   open,
   editingPlan,
+  defaultCategory,
   isMaster,
   tenants,
   onClose,
   onSaved,
 }: PlanModalProps) {
   if (!open) return null;
-  const modalKey = editingPlan ? `edit:${editingPlan.id}` : "new";
+  const modalKey = editingPlan
+    ? `edit:${editingPlan.id}`
+    : `new:${defaultCategory || "m2m_data_plan"}`;
   return (
     <PlanModalDialog
       key={modalKey}
       editingPlan={editingPlan}
+      defaultCategory={defaultCategory}
       isMaster={isMaster}
       tenants={tenants}
       onClose={onClose}
@@ -51,6 +125,7 @@ export function PlanModal({
 
 interface PlanModalDialogProps {
   editingPlan: BillingPlan | null;
+  defaultCategory?: PlanCategory;
   isMaster: boolean;
   tenants: TenantItem[];
   onClose: () => void;
@@ -59,6 +134,7 @@ interface PlanModalDialogProps {
 
 function PlanModalDialog({
   editingPlan,
+  defaultCategory,
   isMaster,
   tenants,
   onClose,
@@ -69,12 +145,13 @@ function PlanModalDialog({
       const cycle = editingPlan.billing_cycle || "monthly";
       const methods = editingPlan.allowed_payment_methods?.length
         ? editingPlan.allowed_payment_methods
-        : (["pix", "card"] as PaymentMethod[]);
+        : (["pix", "card", "manual"] as PaymentMethod[]);
       return {
+        category: (editingPlan.category || "general") as PlanCategory,
         name: editingPlan.name || "",
         description: editingPlan.description || "",
         billingCycle: cycle,
-        amountReais: formatCurrencyCents(editingPlan.amount_cents || 9990),
+        amountReais: formatCurrencyCents(editingPlan.amount_cents || 3990),
         allowInstallments:
           cycle === "yearly" ? Boolean(editingPlan.allow_installments) : true,
         allowedMethods: normalizeSelectedMethods(methods),
@@ -83,18 +160,23 @@ function PlanModalDialog({
       };
     }
 
+    const cat = defaultCategory || "m2m_data_plan";
+    const meta =
+      CATEGORY_OPTIONS.find((c) => c.id === cat) || CATEGORY_OPTIONS[0];
     return {
+      category: cat,
       name: "",
       description: "",
-      billingCycle: "monthly" as BillingCycle,
-      amountReais: "R$ 99,90",
+      billingCycle: meta.defaultCycle,
+      amountReais: meta.sampleReais,
       allowInstallments: true,
-      allowedMethods: ["pix", "card"] as PaymentMethod[],
+      allowedMethods: ["pix", "card", "manual"] as PaymentMethod[],
       active: true,
       tenantId: "",
     };
-  }, [editingPlan]);
+  }, [editingPlan, defaultCategory]);
 
+  const [category, setCategory] = useState<PlanCategory>(initial.category);
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(
@@ -123,6 +205,28 @@ function PlanModalDialog({
   const amountCents = parsePriceInputToCents(amountReais);
   const installmentCents = Math.round(amountCents / 12);
   const hasCardAllowed = allowedMethods.includes("card");
+
+  const handleSelectCategory = (nextCat: PlanCategory) => {
+    setCategory(nextCat);
+    if (!editingPlan) {
+      const meta = CATEGORY_OPTIONS.find((c) => c.id === nextCat);
+      if (meta) {
+        setBillingCycle(meta.defaultCycle);
+        if (!name.trim()) {
+          setAmountReais(meta.sampleReais);
+        }
+      }
+    }
+  };
+
+  const applySampleValues = () => {
+    const meta = CATEGORY_OPTIONS.find((c) => c.id === category);
+    if (!meta) return;
+    setName(meta.sampleName);
+    setDescription(meta.sampleDesc);
+    setBillingCycle(meta.defaultCycle);
+    setAmountReais(meta.sampleReais);
+  };
 
   const handleCycleChange = (nextCycle: BillingCycle) => {
     setBillingCycle(nextCycle);
@@ -155,6 +259,7 @@ function PlanModalDialog({
         : "/api/admin/financial/plans";
 
       const payload: Record<string, unknown> = {
+        category,
         name: name.trim(),
         description: description.trim(),
         billing_cycle: billingCycle,
@@ -190,6 +295,9 @@ function PlanModalDialog({
     }
   };
 
+  const currentCatMeta =
+    CATEGORY_OPTIONS.find((c) => c.id === category) || CATEGORY_OPTIONS[0];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-4"
@@ -201,7 +309,7 @@ function PlanModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="plan-modal-title"
-        className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+        className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
           <div>
@@ -209,12 +317,10 @@ function PlanModalDialog({
               id="plan-modal-title"
               className="font-display text-base font-bold tracking-tight text-foreground"
             >
-              {editingPlan ? "Editar Template de Plano" : "Novo Template de Plano"}
+              {editingPlan ? "Editar Plano / Item de Adesão" : "Novo Plano / Item de Adesão"}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {editingPlan
-                ? "Atualize valores, recorrência e meios de pagamento do modelo."
-                : "Crie um modelo reutilizável para agilizar o lançamento de cobranças."}
+              Configure valores para M2M, rastreador, mão de obra de instalação ou emissão de contrato.
             </p>
           </div>
           <button
@@ -258,17 +364,63 @@ function PlanModalDialog({
               </div>
             )}
 
+            {/* Adhesion Stage Category Picker */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="font-semibold text-muted-foreground">
+                  Categoria na Adesão / Cobrança
+                </label>
+                {!editingPlan && (
+                  <button
+                    type="button"
+                    onClick={applySampleValues}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <Sparkles className="size-3" />
+                    Preencher exemplo de {PLAN_CATEGORY_LABELS[category]}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {CATEGORY_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const selected = category === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectCategory(opt.id)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                        selected
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-background/60 text-muted-foreground hover:border-border/90 hover:text-foreground"
+                      }`}
+                    >
+                      <Icon
+                        className={`size-3.5 shrink-0 ${
+                          selected ? "text-primary" : "text-muted-foreground"
+                        }`}
+                      />
+                      <span className="truncate font-semibold leading-tight">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Name & Amount */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
               <div className="sm:col-span-7">
                 <label className="mb-1.5 block font-semibold text-muted-foreground">
-                  Nome do Plano
+                  Nome do Plano / Item
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex: Plano Proteção 24h"
+                  placeholder={`Ex: ${currentCatMeta.sampleName}`}
                   className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
                 />
               </div>
@@ -298,7 +450,7 @@ function PlanModalDialog({
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ex: Rastreamento 24h + bloqueio remoto + cercas virtuais"
+                placeholder={`Ex: ${currentCatMeta.sampleDesc}`}
                 className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
               />
             </div>
@@ -313,7 +465,7 @@ function PlanModalDialog({
                   [
                     { id: "monthly", label: "Mensal", hint: "Recorrente" },
                     { id: "yearly", label: "Anual", hint: "12 meses" },
-                    { id: "one_time", label: "Única", hint: "Avulsa" },
+                    { id: "one_time", label: "Única", hint: "Adesão / Avulsa" },
                   ] as const
                 ).map((opt) => {
                   const selected = billingCycle === opt.id;
@@ -403,7 +555,7 @@ function PlanModalDialog({
                   Template ativo
                 </div>
                 <div className="text-[11px] text-muted-foreground">
-                  Planos ativos aparecem no seletor ao criar uma nova cobrança.
+                  Planos ativos aparecem nos seletores de adesão, equipamentos e cobranças.
                 </div>
               </div>
               <button

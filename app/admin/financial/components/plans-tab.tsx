@@ -4,23 +4,31 @@ import { useMemo, useState } from "react";
 import {
   Building2,
   CheckCircle2,
+  Cpu,
+  FileSignature,
   Globe,
   Layers,
   Lock,
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   UserCheck,
+  Wifi,
+  Wrench,
 } from "lucide-react";
 
 import { PlanModal } from "@/app/admin/financial/components/plan-modal";
+import { billingCommands } from "@/hooks/use-onboarding-cqrs";
 import {
   formatBillingCycleLabel,
   formatCurrencyCents,
   PAYMENT_METHOD_LABELS,
+  PLAN_CATEGORY_LABELS,
+  PLAN_CATEGORY_SHORT_LABELS,
 } from "@/lib/financial-format";
-import type { BillingPlan } from "@/lib/types/financial";
+import type { BillingPlan, PlanCategory } from "@/lib/types/financial";
 import type { TenantItem } from "@/lib/types/tenant";
 
 interface PlansTabProps {
@@ -50,6 +58,48 @@ function canUserManagePlan(
   return false;
 }
 
+function CategoryBadge({
+  category = "general",
+  isPreset,
+}: {
+  category?: PlanCategory;
+  isPreset?: boolean;
+}) {
+  const styles: Record<PlanCategory, string> = {
+    contract_issuance: "border-violet-500/30 bg-violet-500/10 text-violet-300",
+    tracker_equipment: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+    installation_labor: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    m2m_data_plan: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    general: "border-border bg-secondary/60 text-muted-foreground",
+  };
+  const icons: Record<PlanCategory, React.ComponentType<{ className?: string }>> = {
+    contract_issuance: FileSignature,
+    tracker_equipment: Cpu,
+    installation_labor: Wrench,
+    m2m_data_plan: Wifi,
+    general: Layers,
+  };
+  const cat = styles[category] ? category : "general";
+  const Icon = icons[cat];
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${styles[cat]}`}
+      >
+        <Icon className="size-2.5" />
+        {PLAN_CATEGORY_LABELS[cat]}
+      </span>
+      {isPreset && (
+        <span className="inline-flex items-center gap-0.5 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary">
+          <Sparkles className="size-2.5" />
+          Pré-definido
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function PlansTab({
   plans,
   loading,
@@ -63,10 +113,17 @@ export function PlansTab({
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
     "all",
   );
+  const [categoryFilter, setCategoryFilter] = useState<"all" | PlanCategory>(
+    "all",
+  );
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalDefaultCategory, setModalDefaultCategory] = useState<
+    PlanCategory | undefined
+  >(undefined);
   const [editingPlan, setEditingPlan] = useState<BillingPlan | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [seedingPresets, setSeedingPresets] = useState(false);
   const [actionError, setActionError] = useState("");
 
   const tenantNameMap = useMemo(() => {
@@ -92,27 +149,51 @@ export function PlansTab({
       const isActive = p.active !== false;
       if (statusFilter === "active" && !isActive) return false;
       if (statusFilter === "inactive" && isActive) return false;
+      const cat = p.category || "general";
+      if (categoryFilter !== "all" && cat !== categoryFilter) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         (p.description || "").toLowerCase().includes(q) ||
+        PLAN_CATEGORY_LABELS[cat]?.toLowerCase().includes(q) ||
         formatBillingCycleLabel(p.billing_cycle, p.allow_installments)
           .toLowerCase()
           .includes(q)
       );
     });
-  }, [plans, searchQuery, statusFilter]);
+  }, [plans, searchQuery, statusFilter, categoryFilter]);
 
-  const openCreateModal = () => {
+  const openCreateModal = (cat?: PlanCategory) => {
     setActionError("");
     setEditingPlan(null);
+    setModalDefaultCategory(
+      cat ?? (categoryFilter !== "all" ? categoryFilter : undefined),
+    );
     setModalOpen(true);
   };
 
   const openEditModal = (plan: BillingPlan) => {
     setActionError("");
     setEditingPlan(plan);
+    setModalDefaultCategory(undefined);
     setModalOpen(true);
+  };
+
+  const handleSeedPresets = async () => {
+    setSeedingPresets(true);
+    setActionError("");
+    try {
+      await billingCommands.seedPresets(false);
+      await onRefresh();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao sincronizar planos pré-definidos.",
+      );
+    } finally {
+      setSeedingPresets(false);
+    }
   };
 
   const handleToggleActive = async (plan: BillingPlan) => {
@@ -167,7 +248,7 @@ export function PlansTab({
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
           <Globe className="size-2.5" />
-          Global (Master)
+          Global (Padrão)
         </span>
       );
     }
@@ -196,7 +277,7 @@ export function PlansTab({
         <div className="py-1">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <Layers className="size-4 text-primary" />
-            <span>Total de Templates</span>
+            <span>Total de Planos & Itens</span>
           </div>
           <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-foreground">
             {stats.total}
@@ -228,6 +309,47 @@ export function PlansTab({
         </div>
       )}
 
+      {/* Category Filter Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: "all", label: "Todas Categorias" },
+              { id: "contract_issuance", label: PLAN_CATEGORY_SHORT_LABELS.contract_issuance },
+              { id: "tracker_equipment", label: PLAN_CATEGORY_SHORT_LABELS.tracker_equipment },
+              { id: "installation_labor", label: PLAN_CATEGORY_SHORT_LABELS.installation_labor },
+              { id: "m2m_data_plan", label: PLAN_CATEGORY_SHORT_LABELS.m2m_data_plan },
+              { id: "general", label: PLAN_CATEGORY_SHORT_LABELS.general },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setCategoryFilter(chip.id)}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                categoryFilter === chip.id
+                  ? "border-primary bg-primary/15 text-foreground"
+                  : "border-border/70 bg-background/50 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleSeedPresets}
+          disabled={seedingPresets}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
+        >
+          <Sparkles className="size-3.5" />
+          {seedingPresets
+            ? "Sincronizando..."
+            : "Sincronizar Planos Pré-definidos"}
+        </button>
+      </div>
+
       {/* Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
@@ -237,7 +359,7 @@ export function PlansTab({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar plano por nome, descrição..."
+              placeholder="Buscar plano, rastreador, M2M, contrato..."
               className="w-full rounded-xl bg-background/60 py-2.5 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
             />
           </div>
@@ -268,11 +390,11 @@ export function PlansTab({
 
         <button
           type="button"
-          onClick={openCreateModal}
+          onClick={() => openCreateModal()}
           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 cursor-pointer"
         >
           <Plus className="size-4" />
-          Novo Plano
+          Novo Plano / Item
         </button>
       </div>
 
@@ -281,7 +403,8 @@ export function PlansTab({
         <table className="w-full text-left text-xs">
           <thead className="bg-background/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
-              <th className="px-4 py-3">Plano</th>
+              <th className="px-4 py-3">Plano / Item</th>
+              <th className="px-4 py-3">Categoria de Adesão</th>
               <th className="px-4 py-3">Escopo</th>
               <th className="px-4 py-3">Valor & Recorrência</th>
               <th className="px-4 py-3">Meios de Pagamento</th>
@@ -293,20 +416,20 @@ export function PlansTab({
             {loading ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-4 py-10 text-center text-muted-foreground"
                 >
-                  Carregando templates de planos...
+                  Carregando catálogo de planos...
                 </td>
               </tr>
             ) : filteredPlans.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-4 py-10 text-center text-muted-foreground"
                 >
                   {plans.length === 0
-                    ? "Nenhum template de plano cadastrado ainda. Clique em \"Novo Plano\" para criar."
+                    ? "Nenhum plano encontrado. Clique em \"Sincronizar Planos Pré-definidos\" ou \"Novo Plano / Item\"."
                     : "Nenhum plano encontrado para os filtros atuais."}
                 </td>
               </tr>
@@ -338,6 +461,12 @@ export function PlansTab({
                           {plan.description}
                         </div>
                       )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <CategoryBadge
+                        category={plan.category}
+                        isPreset={plan.is_preset}
+                      />
                     </td>
                     <td className="px-4 py-3">{renderScopeBadge(plan)}</td>
                     <td className="px-4 py-3">
@@ -398,7 +527,7 @@ export function PlansTab({
                       {!editable ? (
                         <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                           <Lock className="size-3" />
-                          Somente uso
+                          Pré-definido
                         </span>
                       ) : isConfirmingDelete ? (
                         <div className="inline-flex items-center gap-1.5">
@@ -451,11 +580,13 @@ export function PlansTab({
       <PlanModal
         open={modalOpen}
         editingPlan={editingPlan}
+        defaultCategory={modalDefaultCategory}
         isMaster={isMaster}
         tenants={tenants}
         onClose={() => {
           setModalOpen(false);
           setEditingPlan(null);
+          setModalDefaultCategory(undefined);
         }}
         onSaved={onRefresh}
       />

@@ -1,4 +1,8 @@
-import type { BillingCycle, PaymentMethod } from "@/lib/types/financial";
+import type {
+  BillingCycle,
+  PaymentMethod,
+  PlanCategory,
+} from "@/lib/types/financial";
 
 export function formatCurrencyCents(cents?: number): string {
   if (!cents) return "R$ 0,00";
@@ -40,6 +44,30 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   pix: "PIX",
   card: "Cartão",
   manual: "Manual",
+};
+
+export const PLAN_CATEGORY_ORDER: PlanCategory[] = [
+  "contract_issuance",
+  "tracker_equipment",
+  "installation_labor",
+  "m2m_data_plan",
+  "general",
+];
+
+export const PLAN_CATEGORY_LABELS: Record<PlanCategory, string> = {
+  contract_issuance: "Emissão de Contrato",
+  tracker_equipment: "Custo do Rastreador",
+  installation_labor: "Mão de Obra de Instalação",
+  m2m_data_plan: "Plano de Dados M2M",
+  general: "Geral",
+};
+
+export const PLAN_CATEGORY_SHORT_LABELS: Record<PlanCategory, string> = {
+  contract_issuance: "Contrato",
+  tracker_equipment: "Rastreador",
+  installation_labor: "Instalação",
+  m2m_data_plan: "Dados M2M",
+  general: "Geral",
 };
 
 export function normalizeSelectedMethods(methods: PaymentMethod[]): PaymentMethod[] {
