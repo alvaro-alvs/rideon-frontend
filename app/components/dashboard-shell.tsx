@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import Link, { useLinkStatus } from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Bike,
   Building2,
@@ -9,14 +9,14 @@ import {
   CreditCard,
   History,
   LayoutDashboard,
+  Loader2,
   LogOut,
-  Palette,
   Radar,
   Settings,
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { RideOnLogo } from "@/app/components/rideon-logo";
 import { useTenant } from "@/app/components/tenant-provider";
@@ -35,13 +35,110 @@ type NavItem = {
   badge?: string;
 };
 
+function SidebarNavItemContent({
+  item,
+  isActive,
+  isPendingExternal,
+  hasOtherPending,
+  onLinkStatusChange,
+}: {
+  item: NavItem;
+  isActive: boolean;
+  isPendingExternal: boolean;
+  hasOtherPending: boolean;
+  onLinkStatusChange: (href: string, pending: boolean) => void;
+}) {
+  const { pending } = useLinkStatus();
+  const prevPendingRef = useRef(false);
+  const Icon = item.icon;
+  const isLoading = !isActive && (pending || isPendingExternal);
+
+  useEffect(() => {
+    if (pending && !prevPendingRef.current) {
+      onLinkStatusChange(item.href, true);
+    } else if (!pending && prevPendingRef.current) {
+      onLinkStatusChange(item.href, false);
+    }
+    prevPendingRef.current = pending;
+  }, [item.href, pending, onLinkStatusChange]);
+
+  return (
+    <div
+      className={`relative flex w-full items-center justify-between overflow-hidden rounded-xl px-3.5 py-3 text-xs font-semibold uppercase tracking-[.08em] transition-all duration-200 ${
+        isLoading
+          ? "bg-primary/15 text-foreground ring-1 ring-primary/40 shadow-sm shadow-primary/15"
+          : isActive
+            ? `bg-primary text-primary-foreground shadow-md shadow-primary/20 ${hasOtherPending ? "opacity-60" : ""}`
+            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        {isLoading ? (
+          <Loader2 className="size-4.5 shrink-0 animate-spin text-primary" />
+        ) : (
+          <Icon
+            className={`size-4.5 shrink-0 transition-transform group-hover:scale-110 ${
+              isActive ? "text-white" : "text-muted-foreground group-hover:text-primary"
+            }`}
+          />
+        )}
+        <span className="truncate">{item.label}</span>
+      </div>
+
+      {isLoading ? (
+        <span className="ml-2 shrink-0 rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider text-primary uppercase animate-pulse">
+          Abrindo
+        </span>
+      ) : (
+        item.badge && (
+          <span
+            className={`ml-2 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black tracking-widest uppercase ${
+              isActive
+                ? "bg-black/30 text-white"
+                : "bg-primary/20 text-primary border border-primary/30"
+            }`}
+          >
+            {item.badge}
+          </span>
+        )
+      )}
+
+      {isLoading && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-primary/20"
+        >
+          <span className="rideon-nav-progress-bar block h-full w-1/2 rounded-full bg-primary" />
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const router = useRouter();
+  const [pendingNav, setPendingNav] = useState<{
+    href: string;
+    fromPathname: string;
+  } | null>(null);
   const pathname = usePathname();
   const currentUser = useCurrentUser();
   const { tenant } = useTenant();
+
+  const pendingHref =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : null;
+
+  const handleLinkStatusChange = useCallback(
+    (href: string, pending: boolean) => {
+      if (pending) {
+        setPendingNav({ href, fromPathname: pathname });
+      } else {
+        setPendingNav((prev) => (prev?.href === href ? null : prev));
+      }
+    },
+    [pathname],
+  );
 
   useEffect(() => {
     return setupGlobalAudioUnlock();
@@ -142,38 +239,55 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     .slice(0, 2)
     .toUpperCase();
 
+  const pendingItem = pendingHref
+    ? visibleNavItems.find((item) => item.href === pendingHref) ?? null
+    : null;
+  const isNavigating = Boolean(pendingHref);
+
+  const handleNavClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    href: string,
+    isActive: boolean,
+  ) => {
+    setMobileOpen(false);
+    if (
+      isActive ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    setPendingNav({ href, fromPathname: pathname });
+  };
+
   const navigation = (
     <div className="flex flex-1 flex-col justify-between p-3">
       {/* Navigation Links */}
       <nav className="flex flex-col gap-1.5" aria-label="Navegação do Dashboard">
-        {visibleNavItems.map(({ label, href, icon: Icon, badge }) => {
-          const isActive = pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
+        {visibleNavItems.map((item) => {
+          const isActive =
+            pathname === item.href ||
+            (item.href !== "/dashboard" && pathname.startsWith(item.href));
+          const isPendingExternal = pendingHref === item.href;
           return (
             <Link
-              key={href}
-              href={href}
-              onClick={() => setMobileOpen(false)}
-              className={`group flex items-center justify-between rounded-xl px-3.5 py-3 text-xs font-semibold uppercase tracking-[.08em] transition-all duration-200 ${
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-              }`}
+              key={item.href}
+              href={item.href}
+              onClick={(event) => handleNavClick(event, item.href, isActive)}
+              aria-current={isActive ? "page" : undefined}
+              aria-busy={isPendingExternal && !isActive ? true : undefined}
+              className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <div className="flex items-center gap-3">
-                <Icon className={`size-4.5 transition-transform group-hover:scale-110 ${isActive ? "text-white" : "text-muted-foreground group-hover:text-primary"}`} />
-                <span>{label}</span>
-              </div>
-              {badge && (
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-black tracking-widest uppercase ${
-                    isActive
-                      ? "bg-black/30 text-white"
-                      : "bg-primary/20 text-primary border border-primary/30"
-                  }`}
-                >
-                  {badge}
-                </span>
-              )}
+              <SidebarNavItemContent
+                item={item}
+                isActive={isActive}
+                isPendingExternal={isPendingExternal}
+                hasOtherPending={isNavigating && !isPendingExternal}
+                onLinkStatusChange={handleLinkStatusChange}
+              />
             </Link>
           );
         })}
@@ -217,6 +331,19 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Top Route Transition Progress Bar */}
+      {isNavigating && (
+        <div
+          role="progressbar"
+          aria-label={
+            pendingItem ? `Carregando ${pendingItem.label}` : "Carregando página"
+          }
+          className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-[2.5px] overflow-hidden bg-primary/20"
+        >
+          <div className="rideon-nav-progress-bar h-full w-1/2 rounded-full bg-primary shadow-[0_0_12px_var(--primary)]" />
+        </div>
+      )}
+
       {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-card lg:flex">
         <div className="flex h-20 items-center border-b border-border px-5">
@@ -247,8 +374,27 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       {/* Main Content Area with Modern User Header */}
       <div className="min-h-screen lg:ml-64 flex flex-col">
         <UserHeader onMenuClick={() => setMobileOpen(true)} />
-        <main className="flex-1 p-3 sm:p-4">{children}</main>
+        <main
+          aria-busy={isNavigating}
+          className={`flex-1 p-3 sm:p-4 transition-opacity duration-200 ${
+            isNavigating ? "opacity-65" : "opacity-100"
+          }`}
+        >
+          {children}
+        </main>
       </div>
+
+      {/* Floating Navigation Feedback Pill (especially helpful on mobile after drawer closes) */}
+      {pendingItem && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-4 right-4 z-50 flex items-center gap-2.5 rounded-full border border-primary/35 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-lg shadow-black/40 backdrop-blur-md"
+        >
+          <Loader2 className="size-3.5 animate-spin text-primary" />
+          <span>Carregando {pendingItem.label}...</span>
+        </div>
+      )}
 
       {/* Cross-Browser Native Notification Toast */}
       <NotificationPermissionToast />
