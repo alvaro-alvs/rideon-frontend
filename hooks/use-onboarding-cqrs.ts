@@ -97,6 +97,9 @@ export type SaveEquipmentCommandInput = {
   equipment_plan_id?: string;
   equipment_plan_name?: string;
   equipment_amount_cents: number;
+  peripherals?: { name: string; amount_cents: number }[];
+  peripherals_description?: string;
+  peripherals_amount_cents?: number;
   installation_plan_id?: string;
   installation_plan_name?: string;
   installation_amount_cents: number;

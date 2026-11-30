@@ -825,6 +825,23 @@ export function AdhesionWorkspaceTab({
                                   )}
                                 </strong>
                               </div>
+                              {(eq.peripherals_amount_cents ?? 0) > 0 ||
+                              eq.peripherals_description ? (
+                                <div className="col-span-2 flex items-center justify-between gap-2 border-t border-border/50 pt-1.5">
+                                  <span className="truncate text-muted-foreground">
+                                    Periféricos
+                                    {eq.peripherals_description
+                                      ? ` (${eq.peripherals_description})`
+                                      : ""}
+                                    :
+                                  </span>
+                                  <strong className="shrink-0 font-mono text-foreground">
+                                    {formatCurrencyCents(
+                                      eq.peripherals_amount_cents ?? 0,
+                                    )}
+                                  </strong>
+                                </div>
+                              ) : null}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-2.5 py-2 text-[11px]">

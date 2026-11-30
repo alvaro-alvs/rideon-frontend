@@ -513,11 +513,29 @@ input {
   will-change: transform;
 }
 
+@keyframes rideon-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-step-enter {
+  animation: rideon-step-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rideon-nav-progress-bar {
     animation: none;
     transform: none;
     width: 100%;
     opacity: 0.7;
+  }
+  .animate-step-enter {
+    animation: none;
   }
 }
