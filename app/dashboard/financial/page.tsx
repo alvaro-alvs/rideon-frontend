@@ -22,6 +22,7 @@ import {
   CreditCard3DForm,
   type CardCheckoutPayload,
 } from "@/app/dashboard/financial/components/credit-card-3d-form";
+import { CustomerContractsStrip } from "@/app/dashboard/financial/components/customer-contracts-strip";
 import type {
   CustomerCurrentBillingResponse,
   InvoiceItem,
@@ -522,6 +523,8 @@ export default function CustomerFinancialPage() {
             </button>
           </div>
         </div>
+
+        <CustomerContractsStrip />
 
         {error && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">

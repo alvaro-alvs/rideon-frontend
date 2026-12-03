@@ -5,25 +5,24 @@ import {
   AlertCircle,
   Bike,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Cpu,
-  FileSignature,
   Pencil,
-  Plus,
   Receipt,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
-  Users,
   Wand2,
   Wifi,
-  Wrench,
 } from "lucide-react";
 
 import { AdhesionTimeline } from "@/app/admin/financial/components/adhesion-timeline";
 import { ApprovePaymentModal } from "@/app/admin/financial/components/approve-payment-modal";
+import { ContractAcceptanceCard } from "@/app/admin/financial/components/contract-acceptance-card";
 import { EquipmentPlanModal } from "@/app/admin/financial/components/equipment-plan-modal";
+import { AdhesionInsights } from "@/app/admin/financial/components/financial-insights";
+import { IssueContractModal } from "@/app/admin/financial/components/issue-contract-modal";
 import { StageChargeModal } from "@/app/admin/financial/components/stage-charge-modal";
 import { billingCommands, billingQueries } from "@/hooks/use-onboarding-cqrs";
 import {
@@ -47,27 +46,27 @@ function OnboardingStatusBadge({ status }: { status: OnboardingStatus }) {
   switch (status) {
     case "all_ready":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
           <CheckCircle2 className="size-3" />
-          Tudo Pronto!
+          Tudo Pronto
         </span>
       );
     case "awaiting_payment":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
           <Clock className="size-3" />
           Aguardando Pgto
         </span>
       );
     case "in_progress":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-[10px] font-bold text-primary">
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
           Em Adesão
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+        <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
           Nova Adesão
         </span>
       );
@@ -76,18 +75,19 @@ function OnboardingStatusBadge({ status }: { status: OnboardingStatus }) {
 
 interface AdhesionWorkspaceTabProps {
   plans: BillingPlan[];
+  userRole?: string;
   focusRiderId?: string | null;
   refreshTrigger?: number;
-  onOpenPlansTab: () => void;
+  onOpenPlansTab?: () => void;
   onBillingMutated?: () => Promise<void> | void;
   onPortfolioLoaded?: (total: number, allReady: number) => void;
 }
 
 export function AdhesionWorkspaceTab({
   plans,
+  userRole,
   focusRiderId,
   refreshTrigger = 0,
-  onOpenPlansTab,
   onBillingMutated,
   onPortfolioLoaded,
 }: AdhesionWorkspaceTabProps) {
@@ -124,8 +124,14 @@ export function AdhesionWorkspaceTab({
     "all",
   );
 
+  // Progressive disclosure for equipment technical details
+  const [expandedEqIds, setExpandedEqIds] = useState<Record<string, boolean>>(
+    {},
+  );
+
   // Modals
   const [equipmentModalOpen, setEquipmentModalOpen] = useState(false);
+  const [issueContractModalOpen, setIssueContractModalOpen] = useState(false);
   const [editingEquipment, setEditingEquipment] =
     useState<AcquiredEquipment | null>(null);
   const [chargeModalStep, setChargeModalStep] =
@@ -282,18 +288,9 @@ export function AdhesionWorkspaceTab({
     });
   }, [portfolio, searchQuery, statusFilter]);
 
-  const presetShowcase = useMemo(() => {
-    const active = plans.filter((p) => p.active !== false);
-    return {
-      contract: active.find((p) => p.category === "contract_issuance"),
-      tracker: active.find((p) => p.category === "tracker_equipment"),
-      install: active.find((p) => p.category === "installation_labor"),
-      m2m: active.find((p) => p.category === "m2m_data_plan"),
-    };
-  }, [plans]);
-
   const handleSelectCustomer = async (riderId: string) => {
     setSelectedRiderId(riderId);
+    setConfirmRemoveEqId(null);
     const cached = portfolio?.customers.find((c) => c.rider_id === riderId);
     if (cached) setSelectedDetail(cached);
     await loadCustomerDetail(riderId);
@@ -340,7 +337,7 @@ export function AdhesionWorkspaceTab({
       applyUpdatedOnboarding(updated);
       showToast(
         waived
-          ? `Etapa "${step.title}" liberada em verde!`
+          ? `Etapa "${step.title}" liberada!`
           : `Etapa "${step.title}" reaberta para cobrança.`,
       );
     } catch (err) {
@@ -362,7 +359,7 @@ export function AdhesionWorkspaceTab({
         selectedDetail.rider_id,
       );
       applyUpdatedOnboarding(refreshed.onboarding);
-      showToast("Cobrança removida e timeline atualizada.");
+      showToast("Cobrança removida.");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Erro ao remover cobrança.",
@@ -393,165 +390,55 @@ export function AdhesionWorkspaceTab({
     }
   };
 
+  const toggleEqExpanded = (id: string) => {
+    setExpandedEqIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
     <div className="space-y-6">
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+        <div className="flex items-center gap-2 rounded-2xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
           <AlertCircle className="size-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {toastMessage && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-200">
+        <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-200">
           <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Users className="size-4 text-primary" />
-            <span>Clientes na Carteira</span>
-          </div>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">
-            {portfolio?.total_customers ?? 0}
-          </p>
-        </div>
+      {/* KPIs + Smooth Visual Charts (No preset values card, no harsh borders) */}
+      <AdhesionInsights
+        portfolio={portfolio}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+      />
 
-        <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Clock className="size-4 text-amber-400" />
-            <span>Aguardando Pagamento</span>
-          </div>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-amber-400">
-            {portfolio?.awaiting_payment ?? 0}
-          </p>
-          <p className="font-mono text-[11px] text-muted-foreground">
-            {formatCurrencyCents(portfolio?.pending_revenue_cents)} em aberto
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
-          <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
-            <CheckCircle2 className="size-4 text-emerald-400" />
-            <span>Tudo Pronto!</span>
-          </div>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-emerald-400">
-            {portfolio?.all_ready ?? 0}
-          </p>
-          <p className="font-mono text-[11px] text-emerald-300/80">
-            {formatCurrencyCents(portfolio?.approved_revenue_cents)} aprovados
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Wifi className="size-4 text-sky-400" />
-            <span>Receita M2M Mensal</span>
-          </div>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-sky-400">
-            {formatCurrencyCents(portfolio?.recurring_monthly_cents)}
-          </p>
-          <p className="text-[11px] text-muted-foreground">
-            Planos ativos nos equipamentos
-          </p>
-        </div>
-      </div>
-
-      {/* Quick Pre-defined Plans Reference Strip */}
-      <div className="rounded-2xl border border-border/70 bg-background/40 p-3.5">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-            <Sparkles className="size-3.5 text-emerald-400" />
-            Valores Pré-definidos Prontos para Uso na Adesão
-          </span>
-          <button
-            type="button"
-            onClick={onOpenPlansTab}
-            className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-          >
-            Gerenciar planos e valores →
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-4">
-          {[
-            {
-              icon: FileSignature,
-              color: "text-violet-400",
-              label: "Emissão de Contrato",
-              plan: presetShowcase.contract,
-              fallback: "R$ 49,90 • Única",
-            },
-            {
-              icon: Cpu,
-              color: "text-cyan-400",
-              label: "Rastreador em si",
-              plan: presetShowcase.tracker,
-              fallback: "R$ 289,00 • Única",
-            },
-            {
-              icon: Wrench,
-              color: "text-amber-400",
-              label: "Mão de Obra Instalação",
-              plan: presetShowcase.install,
-              fallback: "R$ 120,00 • Única",
-            },
-            {
-              icon: Wifi,
-              color: "text-emerald-400",
-              label: "Plano de Dados M2M",
-              plan: presetShowcase.m2m,
-              fallback: "R$ 39,90 • Mensal",
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.label}
-                className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2.5"
-              >
-                <Icon className={`size-4 shrink-0 ${item.color}`} />
-                <div className="min-w-0">
-                  <div className="truncate text-[11px] text-muted-foreground">
-                    {item.plan?.name || item.label}
-                  </div>
-                  <div className="font-mono text-xs font-bold text-foreground">
-                    {item.plan
-                      ? `${formatCurrencyCents(item.plan.amount_cents)} • ${formatBillingCycleLabel(item.plan.billing_cycle, item.plan.allow_installments)}`
-                      : item.fallback}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Master-Detail Workspace */}
+      {/* Clean Master-Detail Workspace */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Column: Customer List */}
+        {/* Left Column: Focused Customer List */}
         <div className="space-y-3 xl:col-span-4">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar cliente, placa ou IMEI..."
-              className="w-full rounded-xl border border-border bg-background/70 py-2.5 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              className="w-full rounded-xl bg-white/[0.035] py-2.5 pl-10 pr-3 text-xs text-foreground placeholder:text-muted-foreground/70 transition focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-primary/40"
             />
           </div>
 
-          <div className="flex flex-wrap gap-1 rounded-xl bg-background/50 p-1">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-white/[0.025] p-1">
             {(
               [
                 { id: "all", label: "Todos" },
                 { id: "awaiting_payment", label: "Em Aberto" },
                 { id: "in_progress", label: "Em Adesão" },
-                { id: "all_ready", label: "Tudo Pronto!" },
+                { id: "all_ready", label: "Prontos" },
               ] as const
             ).map((f) => (
               <button
@@ -569,71 +456,68 @@ export function AdhesionWorkspaceTab({
             ))}
           </div>
 
-          <div className="max-h-[680px] space-y-2 overflow-y-auto pr-1">
+          <div className="calendar-scrollbar max-h-[640px] space-y-1 overflow-y-auto pr-1">
             {loadingPortfolio ? (
-              <div className="rounded-xl border border-border/60 bg-background/40 p-8 text-center text-xs text-muted-foreground">
+              <div className="rounded-2xl bg-white/[0.02] p-8 text-center text-xs text-muted-foreground">
                 Carregando clientes...
               </div>
             ) : filteredCustomers.length === 0 ? (
-              <div className="rounded-xl border border-border/60 bg-background/40 p-8 text-center text-xs text-muted-foreground">
-                Nenhum cliente encontrado neste filtro.
+              <div className="rounded-2xl bg-white/[0.02] p-8 text-center text-xs text-muted-foreground">
+                Nenhum cliente neste filtro.
               </div>
             ) : (
               filteredCustomers.map((cust) => {
                 const isSelected = cust.rider_id === selectedRiderId;
+                const hasPending = cust.pending_total_cents > 0;
+
                 return (
                   <button
                     key={cust.rider_id}
                     type="button"
                     onClick={() => void handleSelectCustomer(cust.rider_id)}
-                    className={`w-full rounded-xl border p-3.5 text-left transition cursor-pointer ${
+                    className={`w-full rounded-xl px-3.5 py-3 text-left transition-all cursor-pointer ${
                       isSelected
-                        ? cust.is_all_ready
-                          ? "border-emerald-500/60 bg-emerald-500/10 shadow-sm"
-                          : "border-primary bg-primary/10 shadow-sm"
-                        : "border-border/70 bg-background/40 hover:border-border hover:bg-secondary/40"
+                        ? "bg-white/[0.075] shadow-sm"
+                        : "hover:bg-white/[0.035]"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-foreground">
-                          {cust.customer_name}
-                        </div>
-                        <div className="truncate text-[11px] text-muted-foreground">
-                          {cust.customer_email ||
-                            cust.customer_phone ||
-                            "Sem contato"}
-                        </div>
-                      </div>
-                      <OnboardingStatusBadge status={cust.overall_status} />
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`truncate text-xs font-semibold ${
+                          isSelected ? "text-foreground" : "text-foreground/90"
+                        }`}
+                      >
+                        {cust.customer_name}
+                      </span>
+
+                      {hasPending ? (
+                        <span className="shrink-0 font-mono text-[11px] font-semibold text-amber-400">
+                          {formatCurrencyCents(cust.pending_total_cents)}
+                        </span>
+                      ) : cust.is_all_ready ? (
+                        <span className="shrink-0 text-[11px] font-medium text-emerald-400">
+                          Pronto
+                        </span>
+                      ) : (
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                          {cust.progress_percent}%
+                        </span>
+                      )}
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        {(cust.timeline ?? []).map((st) => (
-                          <span
-                            key={st.key}
-                            title={`${st.step_number}. ${st.title}`}
-                            className={`h-2 rounded-full transition-all ${
-                              st.key === "all_ready" ? "w-5" : "w-3.5"
-                            } ${
-                              st.is_green
-                                ? "bg-emerald-500"
-                                : st.status === "awaiting_payment" ||
-                                    st.status === "overdue"
-                                  ? "bg-amber-400"
-                                  : st.status === "current"
-                                    ? "bg-primary/80"
-                                    : "bg-border"
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-mono text-[10px] font-semibold text-muted-foreground">
-                        {cust.equipment_count}{" "}
-                        {cust.equipment_count === 1 ? "equip." : "equips."} •{" "}
-                        {cust.progress_percent}%
-                      </span>
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          cust.is_all_ready
+                            ? "bg-emerald-400"
+                            : cust.overall_status === "awaiting_payment"
+                              ? "bg-amber-400"
+                              : "bg-sky-400"
+                        }`}
+                        style={{
+                          width: `${Math.max(cust.progress_percent, cust.overall_status === "not_started" ? 0 : 8)}%`,
+                        }}
+                      />
                     </div>
                   </button>
                 );
@@ -642,26 +526,26 @@ export function AdhesionWorkspaceTab({
           </div>
         </div>
 
-        {/* Right Column: Selected Customer Equipments + Adhesion Timeline */}
-        <div className="space-y-6 xl:col-span-8">
+        {/* Right Column: Unified Borderless Customer Surface */}
+        <div className="xl:col-span-8">
           {!selectedDetail ? (
-            <div className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-border/70 bg-background/30 p-8 text-center">
-              <Receipt className="size-10 text-muted-foreground/50" />
+            <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl bg-white/[0.02] p-8 text-center">
+              <Receipt className="size-9 text-muted-foreground/40" />
               <h3 className="mt-3 font-display text-base font-bold text-foreground">
-                Selecione um cliente para gerenciar a adesão e cobranças
+                Selecione um cliente
               </h3>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                Cadastre os equipamentos adquiridos pelo cliente, defina o plano
-                de dados M2M de cada um e aprove cada etapa na timeline até o
-                Tudo Pronto!
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                Escolha um cliente ao lado para acompanhar cobranças, aprovações
+                e planos M2M.
               </p>
             </div>
           ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-background/50 p-4 sm:p-5">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-lg font-bold text-foreground sm:text-xl">
+            <div className="space-y-6 rounded-2xl bg-white/[0.02] p-5 sm:p-6">
+              {/* Customer Header + Primary Actions */}
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="font-display text-xl font-bold text-foreground">
                       {selectedDetail.customer_name}
                     </h2>
                     <OnboardingStatusBadge
@@ -671,12 +555,44 @@ export function AdhesionWorkspaceTab({
                       <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedDetail.customer_email || "Sem e-mail"}
-                    {selectedDetail.customer_phone
-                      ? ` • ${selectedDetail.customer_phone}`
-                      : ""}
-                  </p>
+
+                  {/* Relevant Financial Snapshot */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    <span className="text-muted-foreground">
+                      Pago:{" "}
+                      <strong className="font-mono text-emerald-400">
+                        {formatCurrencyCents(selectedDetail.paid_total_cents)}
+                      </strong>
+                    </span>
+                    {selectedDetail.pending_total_cents > 0 && (
+                      <span className="text-muted-foreground">
+                        Em aberto:{" "}
+                        <strong className="font-mono text-amber-400">
+                          {formatCurrencyCents(
+                            selectedDetail.pending_total_cents,
+                          )}
+                        </strong>
+                      </span>
+                    )}
+                    {selectedDetail.recurring_monthly_cents > 0 && (
+                      <span className="text-muted-foreground">
+                        M2M:{" "}
+                        <strong className="font-mono text-sky-400">
+                          {formatCurrencyCents(
+                            selectedDetail.recurring_monthly_cents,
+                          )}
+                          /mês
+                        </strong>
+                      </span>
+                    )}
+                    {(selectedDetail.customer_phone ||
+                      selectedDetail.customer_email) && (
+                      <span className="text-[11px] text-muted-foreground/70">
+                        {selectedDetail.customer_phone ||
+                          selectedDetail.customer_email}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -686,10 +602,10 @@ export function AdhesionWorkspaceTab({
                       setEditingEquipment(null);
                       setEquipmentModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary/80 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-white/[0.1] cursor-pointer"
                   >
                     <Cpu className="size-3.5 text-cyan-400" />
-                    + Equipamento & Plano
+                    + Equipamento
                   </button>
 
                   {!selectedDetail.is_all_ready && (
@@ -702,184 +618,185 @@ export function AdhesionWorkspaceTab({
                       <Wand2 className="size-3.5" />
                       {busyAction === "generate-package"
                         ? "Gerando..."
-                        : "Gerar Cobranças da Adesão"}
+                        : "Gerar Cobranças"}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Acquired Equipments & Per-Equipment Plans Panel */}
-              <div className="space-y-3 rounded-2xl border border-border/80 bg-background/40 p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="flex items-center gap-2 font-display text-sm font-bold uppercase tracking-wider text-foreground">
-                      <Cpu className="size-4 text-cyan-400" />
-                      Equipamentos Adquiridos & Planos Definidos
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      Vincule cada rastreador adquirido na adesão e o plano M2M
-                      recorrente exclusivo de cada unidade.
-                    </p>
-                  </div>
-
+              {/* Compact Equipments Strip (Secondary Details Hidden Until Clicked) */}
+              {selectedDetail.equipments.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.025] px-4 py-2.5 text-xs text-muted-foreground">
+                  <span>Nenhum equipamento vinculado a esta adesão.</span>
                   <button
                     type="button"
                     onClick={() => {
                       setEditingEquipment(null);
                       setEquipmentModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 cursor-pointer"
+                    className="font-semibold text-cyan-400 hover:underline cursor-pointer"
                   >
-                    <Plus className="size-3.5" />
-                    Adicionar Equipamento
+                    Vincular equipamento →
                   </button>
                 </div>
-
-                {selectedDetail.equipments.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-card/40 p-5 text-center text-xs text-muted-foreground">
-                    Nenhum equipamento vinculado ainda nesta adesão. Clique em{" "}
-                    <strong className="text-foreground">
-                      Adicionar Equipamento
-                    </strong>{" "}
-                    para configurar o rastreador, mão de obra e plano M2M do
-                    veículo (ou gere cobranças diretas nos passos abaixo).
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+                    <span>
+                      Equipamentos vinculados ({selectedDetail.equipments.length}
+                      )
+                    </span>
+                    <span className="text-[10px] text-muted-foreground/70">
+                      Clique para ver detalhes técnicos
+                    </span>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+
+                  <div className="space-y-1.5">
                     {selectedDetail.equipments.map((eq) => {
+                      const isExpanded = Boolean(expandedEqIds[eq.id]);
                       const isConfirming = confirmRemoveEqId === eq.id;
+
                       return (
                         <div
                           key={eq.id}
-                          className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-card p-3.5"
+                          className="rounded-xl bg-white/[0.03] px-3.5 py-2.5 transition hover:bg-white/[0.045]"
                         >
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                                  <Bike className="size-3.5 shrink-0 text-primary" />
-                                  <span className="truncate">{eq.label}</span>
-                                </div>
-                                <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                  {eq.tracker_model}
-                                  {eq.serial_number
-                                    ? ` • IMEI ${eq.serial_number}`
-                                    : ""}
-                                </div>
-                              </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleEqExpanded(eq.id)}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                            >
+                              <Bike className="size-3.5 shrink-0 text-primary" />
+                              <span className="truncate text-xs font-semibold text-foreground">
+                                {eq.label}
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-400">
+                                <Wifi className="size-3" />
+                                {formatCurrencyCents(eq.data_plan_amount_cents)}
+                                /
+                                {eq.data_plan_cycle === "yearly" ? "ano" : "mês"}
+                              </span>
+                              <ChevronDown
+                                className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                                  isExpanded ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
 
-                              <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Editar equipamento e plano"
+                                onClick={() => {
+                                  setEditingEquipment(eq);
+                                  setEquipmentModalOpen(true);
+                                }}
+                                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground cursor-pointer"
+                              >
+                                <Pencil className="size-3" />
+                              </button>
+                              {isConfirming ? (
                                 <button
                                   type="button"
-                                  title="Editar equipamento e plano"
-                                  onClick={() => {
-                                    setEditingEquipment(eq);
-                                    setEquipmentModalOpen(true);
-                                  }}
-                                  className="rounded-lg border border-border bg-secondary/70 p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                                  disabled={busyAction === `rm-eq:${eq.id}`}
+                                  onClick={() =>
+                                    void handleRemoveEquipment(eq.id)
+                                  }
+                                  className="rounded-lg bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300 cursor-pointer"
                                 >
-                                  <Pencil className="size-3" />
+                                  Excluir?
                                 </button>
-                                {isConfirming ? (
-                                  <button
-                                    type="button"
-                                    disabled={busyAction === `rm-eq:${eq.id}`}
-                                    onClick={() =>
-                                      void handleRemoveEquipment(eq.id)
-                                    }
-                                    className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300 cursor-pointer"
-                                  >
-                                    Excluir?
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    title="Remover equipamento"
-                                    onClick={() => setConfirmRemoveEqId(eq.id)}
-                                    className="rounded-lg border border-border bg-secondary/70 p-1.5 text-muted-foreground hover:border-rose-500/40 hover:text-rose-400 cursor-pointer"
-                                  >
-                                    <Trash2 className="size-3" />
-                                  </button>
-                                )}
-                              </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="Remover equipamento"
+                                  onClick={() => setConfirmRemoveEqId(eq.id)}
+                                  className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              )}
                             </div>
+                          </div>
 
-                            <div className="grid grid-cols-2 gap-2 rounded-lg bg-background/60 p-2 text-[11px]">
-                              <div>
-                                <span className="text-muted-foreground">
-                                  Rastreador:
-                                </span>{" "}
+                          {/* Hidden less-relevant technical details — shown on demand */}
+                          {isExpanded && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg bg-background/40 px-3 py-2 text-[11px] text-muted-foreground">
+                              <span>
+                                Modelo:{" "}
+                                <strong className="text-foreground">
+                                  {eq.tracker_model}
+                                </strong>
+                                {eq.serial_number
+                                  ? ` • IMEI ${eq.serial_number}`
+                                  : ""}
+                              </span>
+                              <span>
+                                Aquisição:{" "}
                                 <strong className="font-mono text-foreground">
                                   {formatCurrencyCents(
                                     eq.equipment_amount_cents,
                                   )}
                                 </strong>
-                              </div>
-                              <div>
-                                <span className="text-muted-foreground">
-                                  Instalação:
-                                </span>{" "}
+                              </span>
+                              <span>
+                                Instalação:{" "}
                                 <strong className="font-mono text-foreground">
                                   {formatCurrencyCents(
                                     eq.installation_amount_cents,
                                   )}
                                 </strong>
-                              </div>
-                              {(eq.peripherals_amount_cents ?? 0) > 0 ||
-                              eq.peripherals_description ? (
-                                <div className="col-span-2 flex items-center justify-between gap-2 border-t border-border/50 pt-1.5">
-                                  <span className="truncate text-muted-foreground">
-                                    Periféricos
-                                    {eq.peripherals_description
-                                      ? ` (${eq.peripherals_description})`
-                                      : ""}
-                                    :
-                                  </span>
-                                  <strong className="shrink-0 font-mono text-foreground">
+                              </span>
+                              {(eq.peripherals_amount_cents ?? 0) > 0 && (
+                                <span>
+                                  Periféricos:{" "}
+                                  <strong className="font-mono text-foreground">
                                     {formatCurrencyCents(
                                       eq.peripherals_amount_cents ?? 0,
                                     )}
                                   </strong>
-                                </div>
-                              ) : null}
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-2.5 py-2 text-[11px]">
-                              <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
-                                <Wifi className="size-3.5" />
-                                <span className="truncate">
-                                  {eq.data_plan_name}
                                 </span>
-                              </div>
-                              <span className="font-mono font-bold text-emerald-400">
-                                {formatCurrencyCents(eq.data_plan_amount_cents)}{" "}
-                                •{" "}
+                              )}
+                              <span>
+                                Plano: {eq.data_plan_name} (
                                 {formatBillingCycleLabel(
                                   eq.data_plan_cycle,
                                   eq.allow_installments,
                                 )}
+                                )
                               </span>
+                              {(eq.allowed_payment_methods?.length ?? 0) > 0 && (
+                                <span>
+                                  Meios:{" "}
+                                  {eq.allowed_payment_methods
+                                    .map((m) => PAYMENT_METHOD_LABELS[m])
+                                    .join(", ")}
+                                </span>
+                              )}
                             </div>
-                          </div>
-
-                          <div className="flex flex-wrap gap-1">
-                            {(eq.allowed_payment_methods ?? []).map((m) => (
-                              <span
-                                key={m}
-                                className="rounded border border-border bg-background/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
-                              >
-                                {PAYMENT_METHOD_LABELS[m]}
-                              </span>
-                            ))}
-                          </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* Step-by-Step Adhesion Timeline */}
+              {/* Optional Non-Blocking Contract Acceptance Tracking (Zero Cost to Customer) */}
+              <ContractAcceptanceCard
+                summary={selectedDetail.contract_summary}
+                onOpenIssueModal={() => setIssueContractModalOpen(true)}
+                onMutated={async () => {
+                  const refreshed = await billingQueries.getCustomerDetail(
+                    selectedDetail.rider_id,
+                  );
+                  applyUpdatedOnboarding(refreshed.onboarding);
+                }}
+                onToast={showToast}
+              />
+
+              {/* Streamlined Adhesion Timeline */}
               <AdhesionTimeline
                 onboarding={selectedDetail}
                 busyAction={busyAction}
@@ -890,10 +807,36 @@ export function AdhesionWorkspaceTab({
                 onToggleWaiver={handleToggleWaiver}
                 onDeleteCharge={handleDeleteCharge}
               />
-            </>
+            </div>
           )}
         </div>
       </div>
+
+      {/* Equipment + Assigned M2M Plan Modal */}
+      {selectedDetail && (
+        <IssueContractModal
+          open={issueContractModalOpen}
+          riderId={selectedDetail.rider_id}
+          customerName={selectedDetail.customer_name}
+          initialTaxId={selectedDetail.customer_tax_id}
+          canManageCertificate={
+            userRole === "admin" ||
+            userRole === "platform_admin" ||
+            userRole === "tenant_owner" ||
+            userRole === "tenant_admin"
+          }
+          onClose={() => setIssueContractModalOpen(false)}
+          onIssued={async () => {
+            const refreshed = await billingQueries.getCustomerDetail(
+              selectedDetail.rider_id,
+            );
+            applyUpdatedOnboarding(refreshed.onboarding);
+            showToast(
+              "Contrato emitido! Copie o link para o cliente revisar e aceitar.",
+            );
+          }}
+        />
+      )}
 
       {/* Equipment + Assigned M2M Plan Modal */}
       {selectedDetail && (
@@ -944,8 +887,8 @@ export function AdhesionWorkspaceTab({
             applyUpdatedOnboarding(updated);
             showToast(
               updated.is_all_ready
-                ? "Tudo Pronto! Todas as etapas da adesão estão aprovadas e verdes!"
-                : "Pagamento aprovado! Etapa liberada em verde na timeline.",
+                ? "Tudo Pronto! Todas as etapas da adesão estão aprovadas!"
+                : "Pagamento aprovado! Próxima etapa liberada.",
             );
           }}
         />

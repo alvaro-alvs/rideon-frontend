@@ -237,7 +237,7 @@ function StageChargeDialog({
         <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
-              Etapa {step.step_number} de 4
+              Etapa {step.step_number} de 3
             </div>
             <h2 className="mt-1 font-display text-base font-bold text-foreground">
               Criar Cobrança — {step.title}
@@ -324,8 +324,8 @@ function StageChargeDialog({
               </div>
             )}
 
-            {/* Equipment Scope Selector (when equipments exist and stage is hardware/install/M2M) */}
-            {equipments.length > 0 && step.key !== "contract_issuance" && (
+            {/* Equipment Scope Selector (when equipments exist) */}
+            {equipments.length > 0 && (
               <div>
                 <label className="mb-1 block font-semibold text-muted-foreground">
                   Escopo dos Equipamentos da Adesão

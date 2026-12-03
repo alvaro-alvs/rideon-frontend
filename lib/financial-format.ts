@@ -47,7 +47,6 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const PLAN_CATEGORY_ORDER: PlanCategory[] = [
-  "contract_issuance",
   "tracker_equipment",
   "installation_labor",
   "m2m_data_plan",
@@ -55,7 +54,6 @@ export const PLAN_CATEGORY_ORDER: PlanCategory[] = [
 ];
 
 export const PLAN_CATEGORY_LABELS: Record<PlanCategory, string> = {
-  contract_issuance: "Emissão de Contrato",
   tracker_equipment: "Custo do Rastreador",
   installation_labor: "Mão de Obra de Instalação",
   m2m_data_plan: "Plano de Dados M2M",
@@ -63,7 +61,6 @@ export const PLAN_CATEGORY_LABELS: Record<PlanCategory, string> = {
 };
 
 export const PLAN_CATEGORY_SHORT_LABELS: Record<PlanCategory, string> = {
-  contract_issuance: "Contrato",
   tracker_equipment: "Rastreador",
   installation_labor: "Instalação",
   m2m_data_plan: "Dados M2M",

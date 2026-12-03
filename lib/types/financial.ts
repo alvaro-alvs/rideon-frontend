@@ -5,18 +5,41 @@ export type ComplianceStatus = "compliant" | "overdue" | "pending";
 export type InvoiceStatus = "pending" | "paid" | "overdue" | "cancelled";
 
 export type PlanCategory =
-  | "contract_issuance"
   | "tracker_equipment"
   | "installation_labor"
   | "m2m_data_plan"
   | "general";
 
 export type AdhesionStageKey =
-  | "contract_issuance"
   | "tracker_equipment"
   | "installation_labor"
   | "m2m_data_plan"
   | "all_ready";
+
+export type ContractTrackingStatus =
+  | "not_issued"
+  | "awaiting_acceptance"
+  | "viewed"
+  | "accepted"
+  | "declined"
+  | "expired"
+  | "revoked";
+
+export type ContractAcceptanceSummary = {
+  status: ContractTrackingStatus;
+  contract_id?: string;
+  contract_number?: string;
+  template_name?: string;
+  fiscal_modality?: string;
+  access_token?: string;
+  verification_code?: string;
+  icp_seal_applied?: boolean;
+  issued_at?: string;
+  viewed_at?: string;
+  accepted_at?: string;
+  expires_at?: string;
+  signed_pdf_available?: boolean;
+};
 
 export type AdhesionStageStatus =
   | "locked"
@@ -228,6 +251,7 @@ export type OnboardingReadModel = {
   customer_name: string;
   customer_email: string;
   customer_phone: string;
+  customer_tax_id?: string;
   registration_status: string;
   overall_status: OnboardingStatus;
   progress_percent: number;
@@ -242,6 +266,7 @@ export type OnboardingReadModel = {
   equipment_count: number;
   equipments: AcquiredEquipment[];
   timeline: TimelineStepView[];
+  contract_summary?: ContractAcceptanceSummary;
   completed_at?: string;
   version: number;
   updated_at: string;

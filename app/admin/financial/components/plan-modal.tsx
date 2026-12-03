@@ -6,7 +6,6 @@ import {
   AlertCircle,
   Building2,
   Cpu,
-  FileSignature,
   Globe,
   Layers,
   Sparkles,
@@ -76,15 +75,6 @@ const CATEGORY_OPTIONS: Array<{
     sampleReais: "R$ 120,00",
     sampleDesc: "Instalação oculta, chicote isolado e teste de telemetria",
     icon: Wrench,
-  },
-  {
-    id: "contract_issuance",
-    label: "Emissão de Contrato",
-    defaultCycle: "one_time",
-    sampleName: "Taxa de Emissão e Registro de Contrato",
-    sampleReais: "R$ 49,90",
-    sampleDesc: "Formalização jurídica da adesão e termos de responsabilidade",
-    icon: FileSignature,
   },
   {
     id: "general",
@@ -320,7 +310,7 @@ function PlanModalDialog({
               {editingPlan ? "Editar Plano / Item de Adesão" : "Novo Plano / Item de Adesão"}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Configure valores para M2M, rastreador, mão de obra de instalação ou emissão de contrato.
+              Configure valores para M2M, rastreador ou mão de obra de instalação.
             </p>
           </div>
           <button
