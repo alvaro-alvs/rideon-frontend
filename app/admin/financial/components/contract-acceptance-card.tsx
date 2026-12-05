@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { ContractPdfPreviewModal } from "@/app/components/contracts/contract-pdf-preview-modal";
 import { contractAdminApi } from "@/hooks/use-contracts";
 import type {
   AuditChainVerificationResult,
@@ -44,7 +45,7 @@ function formatDateTimeShort(iso?: string): string {
 }
 
 function modalityShortLabel(mod?: string): string {
-  if (mod === "equipment_sale_and_service") return "Venda + M2M";
+  if (mod === "equipment_sale_and_service") return "Adesão Completa (Inst. Inclusa + M2M)";
   if (mod === "service_m2m_only") return "Serviço M2M";
   return "Comodato (CFOP 5.908) + M2M";
 }
@@ -58,6 +59,7 @@ export function ContractAcceptanceCard({
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [auditData, setAuditData] = useState<{
     verification: AuditChainVerificationResult;
@@ -313,19 +315,29 @@ export function ContractAcceptanceCard({
           )}
 
           {contractId && (
-            <a
-              href={`/api/admin/contracts/${encodeURIComponent(contractId)}/pdf`}
-              target="_blank"
-              rel="noreferrer"
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                isAccepted
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                  : "bg-white/[0.06] text-foreground hover:bg-white/[0.11]"
-              }`}
-            >
-              <Download className="size-3" />
-              {isAccepted ? "PDF Assinado" : "Minuta PDF"}
-            </a>
+            <>
+              <button
+                type="button"
+                onClick={() => setPdfPreviewOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-white/[0.11] cursor-pointer"
+              >
+                <Eye className="size-3 text-primary" />
+                Visualizar PDF
+              </button>
+              <a
+                href={`/api/admin/contracts/${encodeURIComponent(contractId)}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isAccepted
+                    ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                    : "bg-white/[0.06] text-foreground hover:bg-white/[0.11]"
+                }`}
+              >
+                <Download className="size-3" />
+                {isAccepted ? "PDF Assinado" : "Minuta PDF"}
+              </a>
+            </>
           )}
 
           {contractId && (
@@ -376,15 +388,18 @@ export function ContractAcceptanceCard({
             </>
           )}
 
-          {!isPending && (
-            <button
-              type="button"
-              onClick={onOpenIssueModal}
-              className="rounded-lg bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:bg-white/[0.11] hover:text-foreground cursor-pointer"
-            >
-              Nova Emissão
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onOpenIssueModal}
+            title={
+              isPending
+                ? "Emitir nova minuta atualizada substituindo a atual"
+                : "Emitir novo contrato"
+            }
+            className="rounded-lg bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:bg-white/[0.11] hover:text-foreground cursor-pointer"
+          >
+            Nova Emissão
+          </button>
         </div>
       </div>
 
@@ -453,6 +468,16 @@ export function ContractAcceptanceCard({
             </div>
           )}
         </div>
+      )}
+      {contractId && (
+        <ContractPdfPreviewModal
+          open={pdfPreviewOpen}
+          onClose={() => setPdfPreviewOpen(false)}
+          pdfUrl={`/api/admin/contracts/${encodeURIComponent(contractId)}/pdf`}
+          title={summary?.template_name || "Contrato Digital RideOn"}
+          contractNumber={summary?.contract_number}
+          isSigned={isAccepted}
+        />
       )}
     </div>
   );

@@ -185,7 +185,10 @@ export type CustomerContractPreview = {
   contract: ContractEnvelope;
   effective_status: ContractStatus;
   requires_tax_id: boolean;
+  has_prefilled_tax_id?: boolean;
   requires_address: boolean;
+  access_restricted?: boolean;
+  can_download_pdf?: boolean;
   verification_url: string;
 };
 

@@ -9,6 +9,27 @@ import {
   SESSION_COOKIE,
 } from "@/lib/auth";
 
+const CONTRACT_SECURITY_HEADERS: Record<string, string> = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate",
+  Pragma: "no-cache",
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+  "Referrer-Policy": "no-referrer",
+};
+
+const CONTRACT_PDF_FRAME_HEADERS: Record<string, string> = {
+  ...CONTRACT_SECURITY_HEADERS,
+  "X-Frame-Options": "SAMEORIGIN",
+  "Content-Security-Policy": "frame-ancestors 'self'",
+};
+
+function defaultPdfDisposition(request: NextRequest): string {
+  const inline = request.nextUrl.searchParams.get("inline");
+  const isInline = inline === "1" || inline === "true";
+  return isInline
+    ? 'inline; filename="contrato.pdf"'
+    : 'attachment; filename="contrato.pdf"';
+}
+
 function buildForensicHeaders(
   request: NextRequest,
   extra?: Record<string, string>,
@@ -71,11 +92,14 @@ export async function proxyPublicContractJson(
       );
     }
 
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(data, {
+      status: res.status,
+      headers: CONTRACT_SECURITY_HEADERS,
+    });
   } catch {
     return NextResponse.json(
       { message: "Serviço de contratos temporariamente indisponível." },
-      { status: 502 },
+      { status: 502, headers: CONTRACT_SECURITY_HEADERS },
     );
   }
 }
@@ -93,26 +117,26 @@ export async function proxyPublicContractPdf(
     });
     if (!res.ok) {
       return NextResponse.json(
-        { message: "Documento PDF não encontrado." },
-        { status: res.status },
+        { message: "Documento PDF não encontrado ou acesso restrito." },
+        { status: res.status, headers: CONTRACT_SECURITY_HEADERS },
       );
     }
     const bytes = await res.arrayBuffer();
     const disp =
       res.headers.get("content-disposition") ||
-      'attachment; filename="contrato.pdf"';
+      defaultPdfDisposition(request);
     return new NextResponse(bytes, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": disp,
-        "Cache-Control": "no-store",
+        ...CONTRACT_PDF_FRAME_HEADERS,
       },
     });
   } catch {
     return NextResponse.json(
       { message: "Falha ao baixar o documento PDF." },
-      { status: 502 },
+      { status: 502, headers: CONTRACT_SECURITY_HEADERS },
     );
   }
 }
@@ -149,13 +173,13 @@ export async function proxyAuthenticatedContractPdf(
     const bytes = await res.arrayBuffer();
     const disp =
       res.headers.get("content-disposition") ||
-      'attachment; filename="contrato.pdf"';
+      defaultPdfDisposition(request);
     const nextRes = new NextResponse(bytes, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": disp,
-        "Cache-Control": "no-store",
+        ...CONTRACT_PDF_FRAME_HEADERS,
       },
     });
     if (session.refreshed && session.newAccessToken) {

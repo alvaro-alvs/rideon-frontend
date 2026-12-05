@@ -6,8 +6,10 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  const inline = request.nextUrl.searchParams.get("inline");
+  const qs = inline === "1" || inline === "true" ? "?inline=1" : "";
   return proxyAuthenticatedContractPdf(
     request,
-    `/api/v1/admin/contracts/${encodeURIComponent(id)}/pdf`,
+    `/api/v1/admin/contracts/${encodeURIComponent(id)}/pdf${qs}`,
   );
 }

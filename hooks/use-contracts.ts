@@ -128,9 +128,13 @@ export const contractAdminApi = {
 };
 
 export const contractPublicApi = {
-  async previewByToken(token: string): Promise<CustomerContractPreview> {
+  async previewByToken(
+    token: string,
+    receipt?: string,
+  ): Promise<CustomerContractPreview> {
+    const qs = receipt ? `?receipt=${encodeURIComponent(receipt)}` : "";
     const res = await fetch(
-      `/api/public/contracts/access/${encodeURIComponent(token)}`,
+      `/api/public/contracts/access/${encodeURIComponent(token)}${qs}`,
       { cache: "no-store" },
     );
     return parseJson(res, "Link de contrato inválido ou expirado.");
@@ -160,7 +164,7 @@ export const contractPublicApi = {
       address?: FiscalAddressSnapshot;
       accepted_terms: boolean;
     },
-  ): Promise<{ contract: ContractEnvelope }> {
+  ): Promise<{ contract: ContractEnvelope; download_receipt?: string }> {
     const res = await fetch(
       `/api/public/contracts/access/${encodeURIComponent(token)}/accept`,
       {

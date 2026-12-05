@@ -13,6 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { RideOnLogo } from "@/app/components/rideon-logo";
 import { contractPublicApi } from "@/hooks/use-contracts";
 import type { PublicVerificationResponse } from "@/lib/types/contract";
 
@@ -140,12 +141,15 @@ export default function PublicContractVerifierPage({
     <div className="min-h-screen bg-background px-4 py-10 text-foreground sm:px-6">
       <div className="mx-auto max-w-4xl space-y-6">
         {/* Header */}
-        <div className="rounded-3xl bg-card/90 p-6">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-300">
-            <ShieldCheck className="size-3.5" />
-            Validador Público de Integridade Criptográfica e Respaldo Fiscal
+        <div className="rounded-3xl border border-border/60 bg-card/90 p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+            <RideOnLogo href="/" />
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-300">
+              <ShieldCheck className="size-3.5" />
+              Validador Público de Integridade Criptográfica e Respaldo Fiscal
+            </div>
           </div>
-          <h1 className="mt-2 font-display text-2xl font-bold">
+          <h1 className="font-display text-2xl font-bold">
             Auditoria Pública de Contrato Digital (PAdES & Hash-Chain)
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">

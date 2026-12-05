@@ -7,13 +7,16 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Eye,
   FileSignature,
 } from "lucide-react";
 
+import { ContractPdfPreviewModal } from "@/app/components/contracts/contract-pdf-preview-modal";
 import type { ContractEnvelope } from "@/lib/types/contract";
 
 export function CustomerContractsStrip() {
   const [contracts, setContracts] = useState<ContractEnvelope[]>([]);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -87,28 +90,51 @@ export function CustomerContractsStrip() {
         </div>
       </div>
 
-      {token && (
-        <div className="flex items-center gap-2">
+      {(isAccepted || token) && (
+        <div className="flex flex-wrap items-center gap-2">
           {isAccepted ? (
-            <a
-              href={`/api/public/contracts/access/${encodeURIComponent(token)}/pdf`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-semibold text-white transition hover:bg-emerald-500"
-            >
-              <Download className="size-3.5" />
-              Baixar PDF Assinado
-            </a>
+            <>
+              <button
+                type="button"
+                onClick={() => setPdfPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] px-3 py-2 font-semibold text-foreground transition hover:bg-white/[0.14] cursor-pointer"
+              >
+                <Eye className="size-3.5 text-emerald-400" />
+                Visualizar PDF
+              </button>
+              <a
+                href={`/api/contracts/me/${encodeURIComponent(latest.id)}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-semibold text-white transition hover:bg-emerald-500"
+              >
+                <Download className="size-3.5" />
+                Baixar PDF Assinado
+              </a>
+            </>
           ) : (
-            <Link
-              href={`/contracts/${encodeURIComponent(token)}`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 font-semibold text-primary-foreground transition hover:opacity-90"
-            >
-              <ExternalLink className="size-3.5" />
-              Ler e Aceitar Contrato
-            </Link>
+            token && (
+              <Link
+                href={`/contracts/${encodeURIComponent(token)}`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 font-semibold text-primary-foreground transition hover:opacity-90"
+              >
+                <ExternalLink className="size-3.5" />
+                Ler e Aceitar Contrato
+              </Link>
+            )
           )}
         </div>
+      )}
+
+      {isAccepted && (
+        <ContractPdfPreviewModal
+          open={pdfPreviewOpen}
+          onClose={() => setPdfPreviewOpen(false)}
+          pdfUrl={`/api/contracts/me/${encodeURIComponent(latest.id)}/pdf`}
+          title={latest.title}
+          contractNumber={latest.contract_number}
+          isSigned
+        />
       )}
     </div>
   );

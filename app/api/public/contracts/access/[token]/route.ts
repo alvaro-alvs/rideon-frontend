@@ -6,9 +6,11 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
+  const receipt = request.nextUrl.searchParams.get("receipt");
+  const qs = receipt ? `?receipt=${encodeURIComponent(receipt)}` : "";
   return proxyPublicContractJson(
     request,
-    `/api/v1/public/contracts/access/${encodeURIComponent(token)}`,
+    `/api/v1/public/contracts/access/${encodeURIComponent(token)}${qs}`,
     "GET",
   );
 }

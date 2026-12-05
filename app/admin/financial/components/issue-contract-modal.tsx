@@ -37,16 +37,16 @@ const MODALITY_OPTIONS: Array<{
   desc: string;
 }> = [
   {
+    id: "equipment_sale_and_service",
+    title: "Contrato de Adesão Completo — Rastreador + Instalação Inclusa + M2M",
+    fiscalBadge: "NF-e Hardware + Inst. Inclusa + NFS-e M2M",
+    desc: "Aquisição definitiva do rastreador com serviço de instalação técnica obrigatoriamente incluso na Adesão, Valor Total da Adesão e plano M2M.",
+  },
+  {
     id: "comodato_and_service",
     title: "Comodato de Rastreador + Monitoramento M2M",
     fiscalBadge: "CFOP 5.908 • Súmula 573 STF",
     desc: "Empréstimo gratuito do módulo rastreador (sem ICMS na remessa) cumulado com instalação e plano M2M.",
-  },
-  {
-    id: "equipment_sale_and_service",
-    title: "Venda de Equipamento + Monitoramento M2M",
-    fiscalBadge: "NF-e Hardware + NFS-e M2M",
-    desc: "Transferência definitiva do rastreador segregada da mão de obra e da conectividade M2M.",
   },
   {
     id: "service_m2m_only",
@@ -76,7 +76,7 @@ function IssueContractDialog({
 }: IssueContractModalProps) {
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [selectedModality, setSelectedModality] = useState<FiscalModality>(
-    "comodato_and_service",
+    "equipment_sale_and_service",
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [signerTaxId, setSignerTaxId] = useState(initialTaxId);
@@ -106,7 +106,7 @@ function IssueContractDialog({
         const list = res.templates ?? [];
         setTemplates(list);
         const match = list.find(
-          (t) => t.fiscal_modality === "comodato_and_service",
+          (t) => t.fiscal_modality === "equipment_sale_and_service",
         );
         if (match) setSelectedTemplateId(match.id);
       })

@@ -74,7 +74,7 @@ export const AVAILABLE_MODULES: ModuleDefinition[] = [
 
 export const DEFAULT_TENANT_CONFIG: TenantPublicConfig = {
   slug: "rideon",
-  legal_name: "RideOn Telemetria e Rastreamento Ltda",
+  legal_name: "OXX Digital Solutions",
   trade_name: "RideOn",
   status: "active",
   branding: {
