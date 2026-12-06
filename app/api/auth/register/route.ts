@@ -37,8 +37,7 @@ export async function POST(request: Request) {
               registered: false,
               pendingApproval: true,
               message:
-                (errObj.message as string) ||
-                "Este e-mail já possui uma solicitação de cadastro aguardando aprovação.",
+                "Este e-mail já possui uma solicitação de cadastro aguardando aprovação do seu Gestor.",
             },
             { status: 409 },
           );
@@ -75,7 +74,7 @@ export async function POST(request: Request) {
         pendingApproval: true,
         authenticated: false,
         autoLoggedIn: false,
-        message: "Cadastro enviado! Sua conta aguarda aprovação do seu gestor ou do administrador master.",
+        message: "Cadastro enviado! Sua conta aguarda aprovação do seu Gestor.",
       });
     }
 

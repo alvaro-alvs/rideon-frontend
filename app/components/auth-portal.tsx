@@ -488,7 +488,7 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
                   >
                     <Clock className="mt-0.5 size-4 shrink-0 text-amber-400" />
                     <span className="font-semibold leading-relaxed">
-                      Cadastro enviado! Sua conta aguarda aprovação do seu gestor ou do administrador master.
+                      Cadastro enviado! Sua conta aguarda aprovação do seu Gestor.
                     </span>
                   </motion.div>
                 )}
@@ -760,8 +760,8 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Sua solicitação para{" "}
                   <strong className="text-foreground">{pendingConfirmationEmail}</strong>{" "}
-                  foi enviada. O seu respectivo gestor ou o administrador master precisa
-                  aprovar sua conta antes do primeiro login.
+                  foi enviada. Sua conta aguarda aprovação do seu Gestor antes do primeiro
+                  login.
                 </p>
               </div>
               <span className="inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-300">
@@ -1019,7 +1019,7 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
               </Button>
 
               <p className="text-center text-[11px] text-muted-foreground">
-                Novas contas passam por aprovação do gestor ou administrador.
+                Novas contas passam por aprovação do seu Gestor.
               </p>
 
               <div className="space-y-1.5 pt-1 text-center text-xs text-muted-foreground">

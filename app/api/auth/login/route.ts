@@ -47,16 +47,9 @@ export async function POST(request: Request) {
     if (!response.ok) {
       const code = extractErrorCode(data);
       if (code === "ACCOUNT_PENDING_APPROVAL") {
-        const errObj =
-          data && typeof data === "object" && data.error && typeof data.error === "object"
-            ? (data.error as Record<string, unknown>)
-            : null;
-
         return NextResponse.json(
           {
-            message:
-              (errObj?.message as string) ||
-              "Sua conta aguarda aprovação do seu gestor ou do administrador master.",
+            message: "Sua conta aguarda aprovação do seu Gestor.",
             code,
           },
           { status: 403 },
