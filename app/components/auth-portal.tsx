@@ -38,12 +38,6 @@ import { cleanPhone, formatPhone } from "@/lib/phone";
 
 export type AuthTab = "login" | "register";
 
-interface ManagerContact {
-  name?: string;
-  email?: string;
-  phone?: string;
-}
-
 interface AuthPortalProps {
   initialTab?: AuthTab;
 }
@@ -82,7 +76,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
-  const [managerContact, setManagerContact] = useState<ManagerContact | null>(null);
   const [pending, setPending] = useState(false);
 
   // Register states
@@ -155,7 +148,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
     setActiveTab(tab);
     setError("");
     setErrorCode("");
-    setManagerContact(null);
     if (opts?.openLookup) {
       setPendingConfirmationEmail(null);
       setShowLookupBox(true);
@@ -165,7 +157,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
   const handleIdentifierChange = (value: string) => {
     setError("");
     setErrorCode("");
-    setManagerContact(null);
     const next = resolveLoginIdentifier(value, "auto");
     setIdentifierInput(next.displayValue);
   };
@@ -174,7 +165,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
     event.preventDefault();
     setError("");
     setErrorCode("");
-    setManagerContact(null);
     setPending(true);
 
     try {
@@ -192,17 +182,11 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
         role?: string;
         code?: string;
         message?: string;
-        manager_contact?: ManagerContact;
       };
 
       if (!response.ok || !data.authenticated) {
         if (data.code === "ACCOUNT_PENDING_APPROVAL") {
           setErrorCode("ACCOUNT_PENDING_APPROVAL");
-          const contact = data.manager_contact;
-          const hasContact = Boolean(
-            contact && (contact.name || contact.email || contact.phone),
-          );
-          setManagerContact(hasContact && contact ? contact : null);
         }
         throw new Error(data.message ?? "Não foi possível entrar. Verifique os dados.");
       }
@@ -230,7 +214,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
     if (!accepted) return;
     setError("");
     setErrorCode("");
-    setManagerContact(null);
 
     if (regName.trim().length < 2) {
       setError("Informe seu nome completo.");
@@ -563,39 +546,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
                         <p className="leading-relaxed text-amber-300/90">{error}</p>
                       </div>
                     </div>
-
-                    {managerContact && (
-                      <div className="space-y-1 border-t border-amber-500/20 pt-2.5 text-[11px] text-foreground/90">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
-                          Contato do gestor responsável
-                        </p>
-                        {managerContact.name && (
-                          <p className="font-semibold text-foreground">
-                            {managerContact.name}
-                          </p>
-                        )}
-                        <div className="flex flex-wrap gap-x-4 gap-y-1">
-                          {managerContact.email && (
-                            <a
-                              href={`mailto:${managerContact.email}`}
-                              className="inline-flex items-center gap-1 text-amber-200 transition-colors hover:underline"
-                            >
-                              <Mail className="size-3" />
-                              <span>{managerContact.email}</span>
-                            </a>
-                          )}
-                          {managerContact.phone && (
-                            <a
-                              href={`tel:${managerContact.phone}`}
-                              className="inline-flex items-center gap-1 text-amber-200 transition-colors hover:underline"
-                            >
-                              <Phone className="size-3" />
-                              <span>{formatPhone(managerContact.phone)}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    )}
                   </motion.div>
                 )}
 
@@ -708,7 +658,6 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
                     onChange={(e) => {
                       setError("");
                       setErrorCode("");
-                      setManagerContact(null);
                       setPassword(e.target.value);
                     }}
                     placeholder="Digite sua senha"

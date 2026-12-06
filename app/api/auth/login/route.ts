@@ -51,15 +51,6 @@ export async function POST(request: Request) {
           data && typeof data === "object" && data.error && typeof data.error === "object"
             ? (data.error as Record<string, unknown>)
             : null;
-        const rawContact = errObj?.manager_contact ?? data?.manager_contact;
-        const managerContact =
-          rawContact &&
-          typeof rawContact === "object" &&
-          Object.values(rawContact as Record<string, unknown>).some(
-            (v) => typeof v === "string" && v.trim().length > 0,
-          )
-            ? rawContact
-            : null;
 
         return NextResponse.json(
           {
@@ -67,7 +58,6 @@ export async function POST(request: Request) {
               (errObj?.message as string) ||
               "Sua conta aguarda aprovação do seu gestor ou do administrador master.",
             code,
-            ...(managerContact ? { manager_contact: managerContact } : {}),
           },
           { status: 403 },
         );
