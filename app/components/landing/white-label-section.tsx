@@ -650,10 +650,48 @@ export function WhiteLabelSection() {
             Sua marca. <br />
             <span className="text-primary">Nossa tecnologia</span>.
           </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Lance sua própria plataforma de rastreamento e telemetria em dias, não em meses. Toda a infraestrutura
-            RideOn — hardware, nuvem e aplicativos — entregue com a identidade da sua empresa.
+          <p className="mx-auto mt-5 max-w-2xl text-base font-medium tracking-tight text-foreground/90 sm:text-lg lg:text-xl">
+            Lance sua própria plataforma de rastreamento e telemetria em dias
           </p>
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+            Toda a infraestrutura RideOn — hardware, nuvem e aplicativos —
+          </p>
+          <motion.div
+            initial={reduce ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true, margin: '-40px' }}
+            transition={{ duration: 0.65, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="relative mx-auto mt-3 inline-flex flex-col items-center"
+          >
+            <motion.span
+              aria-hidden
+              className="pointer-events-none absolute -inset-x-6 -inset-y-2 -z-10 rounded-full bg-primary/15 blur-2xl"
+              animate={reduce ? undefined : { opacity: [0.35, 0.75, 0.35], scale: [0.96, 1.04, 0.96] }}
+              transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+            />
+            <motion.p
+              className="bg-clip-text text-base font-semibold tracking-tight text-transparent sm:text-lg lg:text-xl"
+              style={{
+                backgroundImage:
+                  'linear-gradient(110deg, #f4f4f6 0%, #f4f4f6 36%, #ef251b 50%, #f4f4f6 64%, #f4f4f6 100%)',
+                backgroundSize: '220% 100%',
+              }}
+              animate={reduce ? undefined : { backgroundPosition: ['120% 0%', '-120% 0%'] }}
+              transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut', repeatDelay: 0.8 }}
+            >
+              entregue com a identidade da sua empresa.
+            </motion.p>
+            <div className="relative mt-2 h-[2px] w-44 max-w-[85%] overflow-hidden rounded-full bg-gradient-to-r from-transparent via-primary/50 to-transparent">
+              {!reduce && (
+                <motion.span
+                  aria-hidden
+                  className="absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white to-transparent"
+                  animate={{ x: ['-100%', '350%'] }}
+                  transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut', repeatDelay: 1 }}
+                />
+              )}
+            </div>
+          </motion.div>
         </motion.div>
 
         {/* Bento */}
