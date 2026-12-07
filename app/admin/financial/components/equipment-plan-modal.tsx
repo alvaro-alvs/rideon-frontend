@@ -155,7 +155,9 @@ function EquipmentPlanDialog({
   );
 
   const [equipmentPlanId, setEquipmentPlanId] = useState(
-    editingEquipment?.equipment_plan_id || defaultTracker?.id || "",
+    editingEquipment
+      ? (editingEquipment.equipment_plan_id ?? "")
+      : (defaultTracker?.id ?? ""),
   );
   const [trackerModel, setTrackerModel] = useState(
     editingEquipment?.tracker_model ||
@@ -198,7 +200,10 @@ function EquipmentPlanDialog({
   });
 
   const [installationPlanId, setInstallationPlanId] = useState(
-    editingEquipment?.installation_plan_id || defaultInstall?.id || "",
+    editingEquipment
+      ? (editingEquipment.installation_plan_id ??
+          (editingEquipment.installation_amount_cents === 0 ? "free" : ""))
+      : (defaultInstall?.id ?? ""),
   );
   const [installationPlanName, setInstallationPlanName] = useState(
     editingEquipment?.installation_plan_name ||
@@ -214,7 +219,9 @@ function EquipmentPlanDialog({
   );
 
   const [dataPlanId, setDataPlanId] = useState(
-    editingEquipment?.data_plan_id || defaultM2M?.id || "",
+    editingEquipment
+      ? (editingEquipment.data_plan_id ?? "")
+      : (defaultM2M?.id ?? ""),
   );
   const [dataPlanName, setDataPlanName] = useState(
     editingEquipment?.data_plan_name ||
@@ -490,7 +497,8 @@ function EquipmentPlanDialog({
         tracker_model: trackerModel.trim(),
         motorcycle_id: motorcycleId || undefined,
         vehicle_plate: vehiclePlate.trim(),
-        equipment_plan_id: equipmentPlanId || undefined,
+        equipment_plan_id:
+          equipmentCents > 0 && equipmentPlanId ? equipmentPlanId : undefined,
         equipment_plan_name: trackerModel.trim(),
         equipment_amount_cents: equipmentCents,
         peripherals: normalizedPeripherals,
@@ -500,7 +508,9 @@ function EquipmentPlanDialog({
           .join(", "),
         peripherals_amount_cents: peripheralsCents,
         installation_plan_id:
-          installationPlanId && installationPlanId !== "free"
+          installCents > 0 &&
+          installationPlanId &&
+          installationPlanId !== "free"
             ? installationPlanId
             : undefined,
         installation_plan_name: installationPlanName.trim(),
