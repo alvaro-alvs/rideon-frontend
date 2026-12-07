@@ -3,15 +3,19 @@ import type { NextRequest } from "next/server";
 
 import {
   applyAuthCookies,
+  callApiMe,
   clearAuthCookies,
+  getUserRole,
   hasAccessToken,
   hasRefreshToken,
+  isKnownRole,
   isMasterAdmin,
   isPlatformOrTenantAdmin,
   isTokenExpired,
   refreshAccessToken,
   REFRESH_COOKIE,
   ROLE_COOKIE,
+  ROLE_MAX_AGE,
   SESSION_COOKIE,
 } from "@/lib/auth";
 
@@ -34,8 +38,30 @@ export async function proxy(request: NextRequest) {
 
   const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
   const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
-  const role = request.cookies.get(ROLE_COOKIE)?.value || "rider";
-  const userHome = isPlatformOrTenantAdmin(role) ? "/admin" : "/dashboard";
+  const roleCookie = request.cookies.get(ROLE_COOKIE)?.value;
+  let role: string = isKnownRole(roleCookie) ? roleCookie : "rider";
+  // Role resolved from the backend because the cookie was missing/invalid.
+  // Persisted on the outgoing response so we don't hit /auth/me every request.
+  let resolvedRole: string | null = null;
+
+  // The role cookie can be missing (e.g. it expired before the refresh token,
+  // or was never written). Falling back to "rider" silently locks admins out of
+  // /admin and /api/admin (blank screens, nav links bouncing back), so resolve
+  // the real role from the backend once we hold a valid access token.
+  const ensureRole = async (token: string) => {
+    if (isKnownRole(roleCookie) || resolvedRole) return role;
+    try {
+      const { response, data } = await callApiMe(token);
+      if (response.ok && data) {
+        role = getUserRole(data);
+        resolvedRole = role;
+      }
+    } catch {
+      // Keep the "rider" fallback
+    }
+    return role;
+  };
+  const getUserHome = () => (isPlatformOrTenantAdmin(role) ? "/admin" : "/dashboard");
 
   // Helper to attach tenant headers & cookie
   const finalizeResponse = (res: NextResponse) => {
@@ -43,6 +69,17 @@ export async function proxy(request: NextRequest) {
       path: "/",
       sameSite: "lax",
     });
+    if (resolvedRole) {
+      res.cookies.set({
+        name: ROLE_COOKIE,
+        value: resolvedRole,
+        maxAge: ROLE_MAX_AGE,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+      });
+    }
     return res;
   };
 
@@ -65,14 +102,16 @@ export async function proxy(request: NextRequest) {
     }
 
     if (sessionToken && !isTokenExpired(sessionToken)) {
-      return finalizeResponse(NextResponse.redirect(new URL(userHome, request.url)));
+      await ensureRole(sessionToken);
+      return finalizeResponse(NextResponse.redirect(new URL(getUserHome(), request.url)));
     }
 
     if (refreshToken) {
       try {
         const { response, data } = await refreshAccessToken(refreshToken);
         if (response.ok && hasAccessToken(data)) {
-          const redirectRes = NextResponse.redirect(new URL(userHome, request.url));
+          await ensureRole(data.access_token);
+          const redirectRes = NextResponse.redirect(new URL(getUserHome(), request.url));
           applyAuthCookies(redirectRes, {
             accessToken: data.access_token,
             refreshToken: hasRefreshToken(data) ? data.refresh_token : refreshToken,
@@ -124,6 +163,8 @@ export async function proxy(request: NextRequest) {
       clearAuthCookies(unauthRes);
       return finalizeResponse(unauthRes);
     }
+
+    await ensureRole(currentToken);
 
     // Role-based restrictions on API routes
     if (pathname.startsWith("/api/admin")) {
@@ -202,6 +243,8 @@ export async function proxy(request: NextRequest) {
       clearAuthCookies(redirectRes);
       return finalizeResponse(redirectRes);
     }
+
+    await ensureRole(currentToken);
 
     // Role-based access: /admin/* and /dashboard/devices require platform or tenant admin role
     if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard/devices")) {

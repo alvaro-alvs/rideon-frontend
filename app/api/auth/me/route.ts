@@ -12,6 +12,8 @@ import {
   isTokenExpired,
   refreshAccessToken,
   REFRESH_COOKIE,
+  ROLE_COOKIE,
+  ROLE_MAX_AGE,
   SESSION_COOKIE,
 } from "@/lib/auth";
 
@@ -113,6 +115,18 @@ export async function GET(request: NextRequest) {
         accessToken: refreshedTokens.accessToken,
         refreshToken: refreshedTokens.refreshToken,
         role,
+      });
+    } else if (request.cookies.get(ROLE_COOKIE)?.value !== role) {
+      // Self-heal a missing/stale role cookie (proxy.ts relies on it for
+      // route protection; a wrong value blocks admin pages and APIs).
+      successResponse.cookies.set({
+        name: ROLE_COOKIE,
+        value: role,
+        maxAge: ROLE_MAX_AGE,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
       });
     }
 

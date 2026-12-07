@@ -13,7 +13,23 @@ export const PENDING_RIDER_MAX_AGE = 60 * 30;
 // Role cookie — stores the user role ("admin" | "rider") after login.
 // httpOnly so client JS can't tamper with it; proxy.ts reads it for route protection.
 export const ROLE_COOKIE = "rideon_user_role";
-export const ROLE_MAX_AGE = SESSION_MAX_AGE;
+// Must live as long as the refresh token: if it expires first, a silent refresh
+// would fall back to "rider" and lock admins out of /admin and /api/admin.
+export const ROLE_MAX_AGE = REFRESH_MAX_AGE;
+
+const KNOWN_ROLES = [
+  "admin",
+  "platform_admin",
+  "tenant_owner",
+  "tenant_admin",
+  "tenant_operator",
+  "manager",
+  "rider",
+];
+
+export function isKnownRole(value: unknown): value is UserRole {
+  return typeof value === "string" && KNOWN_ROLES.includes(value);
+}
 
 // Client-readable cookie so frontend code and browser tabs can monitor session state
 export const CLIENT_SESSION_COOKIE = "rideon_session_active";
@@ -493,18 +509,10 @@ export function applyAuthCookies(
     path: "/",
   };
 
-  const role: string =
-    data.role &&
-    [
-      "admin",
-      "platform_admin",
-      "tenant_owner",
-      "tenant_admin",
-      "tenant_operator",
-      "manager",
-    ].includes(data.role)
-      ? data.role
-      : "rider";
+  // Only (re)write the role cookie when the caller actually knows the role.
+  // Many BFF routes refresh tokens without knowing it; defaulting to "rider"
+  // there silently downgraded admins and broke the admin panel.
+  const role: string | null = isKnownRole(data.role) ? data.role : null;
 
   // Access token cookie
   response.cookies.set({
@@ -525,12 +533,14 @@ export function applyAuthCookies(
   }
 
   // Role cookie
-  response.cookies.set({
-    name: ROLE_COOKIE,
-    value: role,
-    maxAge: ROLE_MAX_AGE,
-    ...httpOnlyDefaults,
-  });
+  if (role) {
+    response.cookies.set({
+      name: ROLE_COOKIE,
+      value: role,
+      maxAge: ROLE_MAX_AGE,
+      ...httpOnlyDefaults,
+    });
+  }
 
   // Client-readable cookie to monitor session existence without exposing secrets
   response.cookies.set({

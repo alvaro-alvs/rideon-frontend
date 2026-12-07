@@ -24,9 +24,15 @@ import { UserHeader } from "@/app/components/user-header";
 import { NotificationPermissionToast } from "@/app/components/notifications/notification-permission-toast";
 import { ActiveSharesLoginModal } from "@/app/components/active-shares-login-modal";
 import { setupGlobalAudioUnlock } from "@/lib/notifications/sound";
-import { notifyAuthChange, useCurrentUser } from "@/hooks/use-current-user";
+import {
+  installSessionExpiryGuard,
+  notifyAuthChange,
+  useCurrentUser,
+} from "@/hooks/use-current-user";
 
 import { isMasterAdmin, isManager } from "@/lib/auth";
+
+const NAV_FALLBACK_TIMEOUT_MS = 12_000;
 
 type NavItem = {
   label: string;
@@ -143,6 +149,26 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     return setupGlobalAudioUnlock();
   }, []);
+
+  // Any 401 from our API triggers an immediate session re-validation, so an
+  // expired session redirects to /login with feedback instead of leaving an
+  // empty, frozen dashboard.
+  useEffect(() => {
+    return installSessionExpiryGuard();
+  }, []);
+
+  // Safety net: if a client-side navigation never commits (e.g. the proxy
+  // redirected it back to the current page, or the RSC request hung after the
+  // session expired), stop showing the pending state and fall back to a full
+  // page load so the server can answer properly (login redirect, etc.).
+  useEffect(() => {
+    if (!pendingHref) return;
+    const timer = window.setTimeout(() => {
+      setPendingNav(null);
+      window.location.assign(pendingHref);
+    }, NAV_FALLBACK_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [pendingHref]);
 
   // Redireciona imediatamente caso a sessão tenha expirado ou sido encerrada
   useEffect(() => {
