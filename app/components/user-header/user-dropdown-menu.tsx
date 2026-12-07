@@ -113,7 +113,7 @@ export function UserDropdownMenu() {
         </div>
 
         {/* User Info (Desktop) */}
-        <div className="hidden text-left sm:block">
+        <div className="hidden text-left xl:block">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold uppercase tracking-wider text-foreground">
               {email.split("@")[0]}

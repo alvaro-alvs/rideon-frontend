@@ -2,25 +2,24 @@
 
 import { useEffect, useState, useMemo, useRef, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   Bike,
   CheckCircle2,
   Cpu,
-  Filter,
+  CreditCard,
   Link2,
   Maximize2,
   Plus,
   RefreshCw,
   Search,
-  ShieldAlert,
-  ShieldCheck,
   Tag,
   Unlink,
   User,
   X,
   AlertCircle,
-  Activity,
   Radio,
 } from "lucide-react";
 
@@ -29,6 +28,7 @@ import { LiveTelemetryModal } from "@/app/dashboard/components/live-telemetry-mo
 import { VehicleNicknameModal } from "@/app/components/vehicle-nickname-modal";
 import { OwnerSelect } from "@/app/components/owner-select";
 import { TrackerSelect } from "@/app/components/tracker-select";
+import { Combobox } from "@/app/components/ui/combobox";
 import { VehicleSmartImport } from "@/app/components/vehicle-smart-import";
 import type { ParsedVehicleData } from "@/lib/vehicle-parser";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -92,10 +92,24 @@ export default function AdminVehiclesPage() {
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters State
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>("all");
-  const [trackerFilter, setTrackerFilter] = useState<"all" | "linked" | "unlinked">("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("search") || "";
+  });
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const sp = new URLSearchParams(window.location.search);
+    return sp.get("customer_id") || sp.get("rider_id") || "all";
+  });
+  const [trackerFilter, setTrackerFilter] = useState<"all" | "linked" | "unlinked">(() => {
+    if (typeof window === "undefined") return "all";
+    const t = new URLSearchParams(window.location.search).get("tracker");
+    return t === "linked" || t === "unlinked" || t === "all" ? t : "all";
+  });
+  const [statusFilter] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    return new URLSearchParams(window.location.search).get("status") || "all";
+  });
 
   // Modals State
   const [isNewVehicleModalOpen, setIsNewVehicleModalOpen] = useState(false);
@@ -419,6 +433,27 @@ export default function AdminVehiclesPage() {
     });
   }, [vehicles, searchQuery, selectedCustomerId, trackerFilter, statusFilter]);
 
+  const customerEmailById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of customers) {
+      if (c.id && c.email) {
+        map[c.id] = c.email;
+      }
+    }
+    return map;
+  }, [customers]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    selectedCustomerId !== "all" ||
+    trackerFilter !== "all";
+
+  const clearAllFilters = () => {
+    setSearchQuery("");
+    setSelectedCustomerId("all");
+    setTrackerFilter("all");
+  };
+
   const stats = useMemo(() => {
     const total = vehicles.length;
     const linked = vehicles.filter((v) => Boolean(v.device)).length;
@@ -536,24 +571,35 @@ export default function AdminVehiclesPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrar por placa, modelo, marca, cliente ou IMEI..."
-                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-4 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-14 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Customer Filter Dropdown */}
-              <select
+              <Combobox
                 value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
-                className="rounded-xl bg-background/60 px-3 py-2 text-xs font-medium text-foreground focus:outline-none"
-              >
-                <option value="all">Todos os Clientes</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.email})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedCustomerId}
+                ariaLabel="Filtrar por cliente"
+                searchPlaceholder="Buscar cliente..."
+                triggerClassName="border-border/60 bg-background/60 py-2 text-xs font-medium min-w-[180px]"
+                options={[
+                  { value: "all", label: "Todos os Clientes" },
+                  ...customers.map((c) => ({
+                    value: c.id,
+                    label: `${c.name} (${c.email})`,
+                  })),
+                ]}
+              />
 
               {/* Tracker Status Filter */}
               <div className="flex items-center gap-1 rounded-xl bg-background/50 p-1 text-xs">
@@ -588,6 +634,17 @@ export default function AdminVehiclesPage() {
                   Sem IMEI
                 </button>
               </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-3" />
+                  Limpar filtros
+                </button>
+              )}
             </div>
           </div>
 
@@ -611,6 +668,8 @@ export default function AdminVehiclesPage() {
             <div className="space-y-1">
               {filteredVehicles.map((v) => {
                 const hasDevice = Boolean(v.device);
+                const ownerEmail = v.rider_id ? customerEmailById[v.rider_id] : undefined;
+                const ownerSearch = ownerEmail || v.rider_name || "";
 
                 return (
                   <div
@@ -642,15 +701,38 @@ export default function AdminVehiclesPage() {
                             {v.status === "active" ? "Ativo" : v.status}
                           </span>
                         </div>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           <span className="font-mono">Ano {v.year} • {v.color}</span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <User className="size-3 text-primary" />
-                            <span className="font-medium text-foreground">
-                              {v.rider_name || "Cliente Não Vinculado"}
+                          {v.rider_name ? (
+                            <Link
+                              href={`/admin/customers?search=${encodeURIComponent(ownerSearch)}`}
+                              title="Ver cliente em Clientes"
+                              className="group/link inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium text-foreground transition-colors hover:bg-secondary/60 hover:text-primary"
+                            >
+                              <User className="size-3 text-primary" />
+                              <span>{v.rider_name}</span>
+                              <ArrowUpRight className="size-2.5 text-muted-foreground opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                            </Link>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              <User className="size-3 text-primary" />
+                              <span className="font-medium text-foreground">
+                                Cliente Não Vinculado
+                              </span>
                             </span>
-                          </span>
-                        </p>
+                          )}
+                          {v.rider_id && (
+                            <Link
+                              href={`/admin/financial?tab=customers&rider_id=${encodeURIComponent(v.rider_id)}&search=${encodeURIComponent(ownerSearch)}&open=charges`}
+                              title={`Ver cobranças de ${v.rider_name || "cliente"}`}
+                              className="group/qlink inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground/80 transition-colors hover:bg-secondary/60 hover:text-foreground"
+                            >
+                              <CreditCard className="size-2.5 text-muted-foreground/70 group-hover/qlink:text-primary transition-colors" />
+                              <span>Cobranças</span>
+                              <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -660,10 +742,15 @@ export default function AdminVehiclesPage() {
                         <Cpu className="size-3.5 text-cyan-400" />
                         {hasDevice ? (
                           <>
-                            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-cyan-400">
+                            <Link
+                              href={`/admin/devices?search=${encodeURIComponent(v.device?.serial_number || "")}`}
+                              title="Ver equipamento em Equipamentos"
+                              className="group/link inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-mono font-semibold text-cyan-400 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+                            >
                               <Radio className="size-3 animate-pulse text-emerald-400" />
-                              {v.device?.serial_number}
-                            </span>
+                              <span>{v.device?.serial_number}</span>
+                              <ArrowUpRight className="size-2.5 opacity-60 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                            </Link>
                             <button
                               type="button"
                               onClick={() => void handleUnlinkDevice(v)}

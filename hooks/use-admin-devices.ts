@@ -6,13 +6,18 @@ import type { AdminDevicesResponse, Device } from "@/lib/types/device";
 
 export type FilterStatus = "all" | "active" | "inactive" | "unlinked" | "broker" | "pending_transfer";
 
-export function useAdminDevices(pollIntervalSeconds: number = 30) {
+export function useAdminDevices(
+  pollIntervalSeconds: number = 30,
+  initialFilters?: { search?: string; status?: FilterStatus },
+) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
+  const [searchQuery, setSearchQuery] = useState(() => initialFilters?.search ?? "");
+  const [filterStatus, setFilterStatus] = useState<FilterStatus>(
+    () => initialFilters?.status ?? "all",
+  );
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 

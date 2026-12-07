@@ -14,7 +14,10 @@ export type AdhesionStageKey =
   | "tracker_equipment"
   | "installation_labor"
   | "m2m_data_plan"
-  | "all_ready";
+  | "all_ready"
+  | "adhesion_unified";
+
+export type ChargeGenerationMode = "unified" | "separate";
 
 export type ContractTrackingStatus =
   | "not_issued"
@@ -74,6 +77,10 @@ export type CustomerBillingSummary = {
   plan_name: string;
   billing_cycle: BillingCycle;
   amount_cents: number;
+  stage_amount_cents?: number;
+  is_unified?: boolean;
+  covered_stages?: AdhesionStageKey[];
+  stage_breakdown?: Partial<Record<AdhesionStageKey, number>>;
   allow_installments?: boolean;
   installments?: number;
   payment_method: PaymentMethod;
@@ -99,6 +106,8 @@ export type InvoiceItem = {
   user_id: string;
   onboarding_id?: string;
   stage_key?: AdhesionStageKey;
+  covered_stages?: AdhesionStageKey[];
+  stage_breakdown?: Partial<Record<AdhesionStageKey, number>>;
   equipment_id?: string;
   approved_by?: string;
   plan_name: string;
@@ -136,6 +145,9 @@ export type CustomerCurrentBillingResponse = {
   card_last4?: string;
   due_date: string;
   last_paid_at?: string;
+  adhesion_paid?: boolean;
+  adhesion_paid_at?: string;
+  next_invoice_date?: string;
   status: InvoiceStatus;
   compliance_status: ComplianceStatus;
   current_invoice?: InvoiceItem;
@@ -155,6 +167,10 @@ export type BillingPlan = {
   description?: string;
   billing_cycle: BillingCycle;
   amount_cents: number;
+  stage_amount_cents?: number;
+  is_unified?: boolean;
+  covered_stages?: AdhesionStageKey[];
+  stage_breakdown?: Partial<Record<AdhesionStageKey, number>>;
   allow_installments?: boolean;
   allowed_payment_methods: PaymentMethod[];
   active: boolean;
@@ -203,6 +219,10 @@ export type StageChargeView = {
   plan_name: string;
   billing_cycle: BillingCycle;
   amount_cents: number;
+  stage_amount_cents?: number;
+  is_unified?: boolean;
+  covered_stages?: AdhesionStageKey[];
+  stage_breakdown?: Partial<Record<AdhesionStageKey, number>>;
   allow_installments?: boolean;
   installments?: number;
   status: InvoiceStatus;
@@ -266,6 +286,7 @@ export type OnboardingReadModel = {
   equipment_count: number;
   equipments: AcquiredEquipment[];
   timeline: TimelineStepView[];
+  unified_charges?: StageChargeView[];
   contract_summary?: ContractAcceptanceSummary;
   completed_at?: string;
   version: number;

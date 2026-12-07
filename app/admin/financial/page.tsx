@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  ArrowUpRight,
+  Bike,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -82,11 +85,11 @@ export default function AdminFinancialPage() {
   >(() => {
     if (typeof window === "undefined") return "adhesion";
     const sp = new URLSearchParams(window.location.search);
-    if (sp.get("rider_id")) return "adhesion";
     const qTab = sp.get("tab");
     if (qTab === "customers" || qTab === "plans" || qTab === "adhesion") {
       return qTab;
     }
+    if (sp.get("rider_id")) return "adhesion";
     return "adhesion";
   });
   const [focusRiderId, setFocusRiderId] = useState<string | null>(() => {
@@ -105,10 +108,14 @@ export default function AdminFinancialPage() {
   const [plansLoading, setPlansLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("search") || "";
+  });
   const [statusFilter, setStatusFilter] = useState<"all" | ComplianceStatus>(
     "all",
   );
+  const autoOpenedChargesRef = useRef(false);
 
   // Create / Edit charge modal
   const [selectedCustomer, setSelectedCustomer] =
@@ -196,6 +203,23 @@ export default function AdminFinancialPage() {
     }
   }, []);
 
+  const openChargesModal = useCallback(async (c: CustomerBillingSummary) => {
+    setChargesCustomer(c);
+    setLoadingInvoices(true);
+    try {
+      const res = await fetch(
+        `/api/admin/financial/customers/${c.rider_id}/invoices`,
+        { cache: "no-store" },
+      );
+      const body = await res.json().catch(() => null);
+      setCustomerInvoices(Array.isArray(body?.invoices) ? body.invoices : []);
+    } catch {
+      setCustomerInvoices([]);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (
       currentUser.status !== "authenticated" ||
@@ -217,6 +241,21 @@ export default function AdminFinancialPage() {
           return;
         }
         setData(body);
+
+        if (!autoOpenedChargesRef.current && typeof window !== "undefined") {
+          const sp = new URLSearchParams(window.location.search);
+          const targetRiderId = sp.get("rider_id");
+          if (sp.get("open") === "charges" && targetRiderId) {
+            const list: CustomerBillingSummary[] = Array.isArray(body?.customers)
+              ? body.customers
+              : [];
+            const match = list.find((c) => c.rider_id === targetRiderId);
+            if (match) {
+              autoOpenedChargesRef.current = true;
+              void openChargesModal(match);
+            }
+          }
+        }
       })
       .catch(() => {
         if (active) setError("Erro de conexão ao carregar dados financeiros.");
@@ -266,7 +305,7 @@ export default function AdminFinancialPage() {
     return () => {
       active = false;
     };
-  }, [currentUser.status, userRole]);
+  }, [currentUser.status, userRole, openChargesModal]);
 
   const filteredCustomers = useMemo(() => {
     const list = data?.customers ?? [];
@@ -292,23 +331,6 @@ export default function AdminFinancialPage() {
   const openEditInvoiceModal = (c: CustomerBillingSummary, inv: InvoiceItem) => {
     setEditingInvoice(inv);
     setSelectedCustomer(c);
-  };
-
-  const openChargesModal = async (c: CustomerBillingSummary) => {
-    setChargesCustomer(c);
-    setLoadingInvoices(true);
-    try {
-      const res = await fetch(
-        `/api/admin/financial/customers/${c.rider_id}/invoices`,
-        { cache: "no-store" },
-      );
-      const body = await res.json().catch(() => null);
-      setCustomerInvoices(Array.isArray(body?.invoices) ? body.invoices : []);
-    } catch {
-      setCustomerInvoices([]);
-    } finally {
-      setLoadingInvoices(false);
-    }
   };
 
   const handleDeleteInvoice = async (invoiceId: string) => {
@@ -341,147 +363,150 @@ export default function AdminFinancialPage() {
     setActiveTab("adhesion");
   };
 
+  const headerSlot = (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div>
+        <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          <CreditCard className="size-5 text-primary" />
+          Financeiro & Cobranças
+        </h1>
+        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+          {activeTab === "adhesion"
+            ? "Acompanhe faturamento, progresso de adesão e liberações da carteira."
+            : activeTab === "customers"
+              ? "Situação de adimplência e histórico de mensalidades dos clientes."
+              : "Catálogo de planos recorrentes e taxas de adesão."}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="tablist"
+          aria-label="Módulos do Financeiro e Cobranças"
+          className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-background/60 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "adhesion"}
+            onClick={() => setActiveTab("adhesion")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              activeTab === "adhesion"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <PartyPopper className="size-3.5" />
+            Adesão
+            {adhesionReadyCount !== null ? (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  activeTab === "adhesion"
+                    ? "bg-black/20 text-white"
+                    : "bg-emerald-500/15 text-emerald-400"
+                }`}
+              >
+                {adhesionReadyCount}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "customers"}
+            onClick={() => setActiveTab("customers")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              activeTab === "customers"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Users className="size-3.5" />
+            Mensalidades
+            {data ? (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  activeTab === "customers"
+                    ? "bg-black/20 text-white"
+                    : "bg-white/[0.06] text-muted-foreground"
+                }`}
+              >
+                {data.total}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "plans"}
+            onClick={() => setActiveTab("plans")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              activeTab === "plans"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Layers className="size-3.5" />
+            Planos
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                activeTab === "plans"
+                  ? "bg-black/20 text-white"
+                  : "bg-white/[0.06] text-muted-foreground"
+              }`}
+            >
+              {plans.length}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            void loadData(true);
+            void loadPlans();
+            setAdhesionRefreshTick((t) => t + 1);
+          }}
+          disabled={refreshing}
+          title="Atualizar dados"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw
+            className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
+          />
+          <span className="hidden sm:inline">Atualizar</span>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <DashboardShell>
-      <div className="w-full space-y-4">
+      <div className="w-full space-y-6">
         {error && (
           <div className="rounded-2xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {error}
           </div>
         )}
 
-        <div className="w-full space-y-6 rounded-3xl bg-card/85 p-5 sm:p-7">
-          {/* Clean Header + Soft Module Switcher */}
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                <CreditCard className="size-5 text-primary" />
-                Financeiro & Cobranças
-              </h1>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                {activeTab === "adhesion"
-                  ? "Acompanhe receitas, progresso de adesão e liberações da carteira."
-                  : activeTab === "customers"
-                    ? "Situação de adimplência e histórico de mensalidades dos clientes."
-                    : "Catálogo de planos recorrentes e taxas de adesão."}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="tablist"
-                aria-label="Módulos do Financeiro e Cobranças"
-                className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-background/60 p-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "adhesion"}
-                  onClick={() => setActiveTab("adhesion")}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                    activeTab === "adhesion"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <PartyPopper className="size-3.5" />
-                  Adesão
-                  {adhesionReadyCount !== null ? (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        activeTab === "adhesion"
-                          ? "bg-black/20 text-white"
-                          : "bg-emerald-500/15 text-emerald-400"
-                      }`}
-                    >
-                      {adhesionReadyCount}
-                    </span>
-                  ) : null}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "customers"}
-                  onClick={() => setActiveTab("customers")}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                    activeTab === "customers"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Users className="size-3.5" />
-                  Mensalidades
-                  {data ? (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        activeTab === "customers"
-                          ? "bg-black/20 text-white"
-                          : "bg-white/[0.06] text-muted-foreground"
-                      }`}
-                    >
-                      {data.total}
-                    </span>
-                  ) : null}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "plans"}
-                  onClick={() => setActiveTab("plans")}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                    activeTab === "plans"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Layers className="size-3.5" />
-                  Planos
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      activeTab === "plans"
-                        ? "bg-black/20 text-white"
-                        : "bg-white/[0.06] text-muted-foreground"
-                    }`}
-                  >
-                    {plans.length}
-                  </span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  void loadData(true);
-                  void loadPlans();
-                  setAdhesionRefreshTick((t) => t + 1);
-                }}
-                disabled={refreshing}
-                title="Atualizar dados"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw
-                  className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
-                />
-                <span className="hidden sm:inline">Atualizar</span>
-              </button>
-            </div>
-          </div>
-
-          {activeTab === "adhesion" ? (
-            <AdhesionWorkspaceTab
-              plans={plans}
-              userRole={userRole}
-              focusRiderId={focusRiderId}
-              refreshTrigger={adhesionRefreshTick}
-              onOpenPlansTab={() => setActiveTab("plans")}
-              onBillingMutated={() => loadData(true)}
-              onPortfolioLoaded={(_total, allReady) =>
-                setAdhesionReadyCount(allReady)
-              }
-            />
-          ) : activeTab === "plans" ? (
+        {activeTab === "adhesion" ? (
+          <AdhesionWorkspaceTab
+            plans={plans}
+            userRole={userRole}
+            focusRiderId={focusRiderId}
+            refreshTrigger={adhesionRefreshTick}
+            headerSlot={headerSlot}
+            onOpenPlansTab={() => setActiveTab("plans")}
+            onBillingMutated={() => loadData(true)}
+            onPortfolioLoaded={(_total, allReady) =>
+              setAdhesionReadyCount(allReady)
+            }
+          />
+        ) : activeTab === "plans" ? (
+          <section className="w-full space-y-6 rounded-3xl bg-card/85 p-5 sm:p-7">
+            {headerSlot}
             <PlansTab
               plans={plans}
               loading={plansLoading}
@@ -491,14 +516,33 @@ export default function AdminFinancialPage() {
               tenants={tenants}
               onRefresh={loadPlans}
             />
-          ) : (
-            <div className="space-y-5">
-              {/* Compliance KPIs & Smooth Health Bar */}
+          </section>
+        ) : (
+          <div className="space-y-6">
+            <section className="w-full space-y-6 rounded-3xl bg-card/85 p-5 sm:p-7">
+              {headerSlot}
               <ComplianceInsights
                 data={data}
                 statusFilter={statusFilter}
                 onStatusFilterChange={setStatusFilter}
               />
+            </section>
+
+            <section className="w-full space-y-5 rounded-3xl bg-card/85 p-5 sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+                <div>
+                  <h2 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
+                    Gestão de Mensalidades & Cobranças
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Consulte faturas, adimplência e registre novas cobranças recorrentes.
+                  </p>
+                </div>
+                <span className="rounded-full bg-white/[0.04] px-3 py-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  {filteredCustomers.length}{" "}
+                  {filteredCustomers.length === 1 ? "cliente" : "clientes"}
+                </span>
+              </div>
 
               {/* Filters Toolbar */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -509,8 +553,17 @@ export default function AdminFinancialPage() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Buscar cliente por nome ou e-mail..."
-                    className="w-full rounded-xl bg-white/[0.035] py-2.5 pl-10 pr-3 text-xs text-foreground placeholder:text-muted-foreground/70 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-primary/40"
+                    className="w-full rounded-xl bg-white/[0.035] py-2.5 pl-10 pr-14 text-xs text-foreground placeholder:text-muted-foreground/70 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-primary/40"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Limpar
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-1 rounded-xl bg-white/[0.025] p-1">
                   {(
@@ -577,20 +630,34 @@ export default function AdminFinancialPage() {
                           >
                             <td className="rounded-l-xl px-4 py-3">
                               <div className="flex items-center gap-2">
-                                <span className="font-semibold text-foreground">
-                                  {c.name}
-                                </span>
+                                <Link
+                                  href={`/admin/customers?search=${encodeURIComponent(c.email || c.name)}`}
+                                  title="Ver cadastro do cliente"
+                                  className="group/link inline-flex items-center gap-1 font-semibold text-foreground transition-colors hover:text-primary"
+                                >
+                                  <span>{c.name}</span>
+                                  <ArrowUpRight className="size-3 text-muted-foreground opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                                </Link>
                                 {!isActive && (
                                   <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                                     Inativo
                                   </span>
                                 )}
                               </div>
-                              {(c.phone || c.email) && (
-                                <div className="text-[11px] text-muted-foreground/75">
-                                  {c.phone || c.email}
-                                </div>
-                              )}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground/75">
+                                {(c.phone || c.email) && (
+                                  <span>{c.phone || c.email}</span>
+                                )}
+                                <Link
+                                  href={`/admin/vehicles?customer_id=${encodeURIComponent(c.rider_id)}`}
+                                  title={`Ver veículos de ${c.name}`}
+                                  className="group/qlink inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-muted-foreground/75 transition-colors hover:bg-white/[0.06] hover:text-foreground"
+                                >
+                                  <Bike className="size-2.5 text-muted-foreground/70 group-hover/qlink:text-primary transition-colors" />
+                                  <span>Veículos</span>
+                                  <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                                </Link>
+                              </div>
                             </td>
                             <td className="px-4 py-3">
                               <ComplianceBadge status={c.compliance_status} />
@@ -644,9 +711,9 @@ export default function AdminFinancialPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-        </div>
+            </section>
+          </div>
+        )}
       </div>
 
       {/* Create / Edit Charge Modal */}

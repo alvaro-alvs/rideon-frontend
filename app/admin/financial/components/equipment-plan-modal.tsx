@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { PaymentMethodsPicker } from "@/app/admin/financial/components/payment-methods-picker";
+import { Combobox } from "@/app/components/ui/combobox";
 import { billingCommands } from "@/hooks/use-onboarding-cqrs";
 import {
   formatBillingCycleLabel,
@@ -165,7 +166,7 @@ function EquipmentPlanDialog({
     formatCurrencyCents(
       editingEquipment
         ? editingEquipment.equipment_amount_cents
-        : (defaultTracker?.amount_cents ?? 28900),
+        : (defaultTracker?.amount_cents ?? 12000),
     ),
   );
 
@@ -707,21 +708,22 @@ function EquipmentPlanDialog({
                           <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                             Vincular veículo já cadastrado (opcional)
                           </label>
-                          <select
+                          <Combobox
                             value={motorcycleId}
-                            onChange={(e) => handleSelectVehicle(e.target.value)}
-                            className={inputCls}
-                          >
-                            <option value="">
-                              Selecionar ou informar apenas a placa...
-                            </option>
-                            {vehicles.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.display_name} (
-                                {v.license_plate || "Sem placa"})
-                              </option>
-                            ))}
-                          </select>
+                            onChange={handleSelectVehicle}
+                            placeholder="Selecionar ou informar apenas a placa..."
+                            searchPlaceholder="Buscar veículo ou placa..."
+                            options={[
+                              {
+                                value: "",
+                                label: "Selecionar ou informar apenas a placa...",
+                              },
+                              ...vehicles.map((v) => ({
+                                value: v.id,
+                                label: `${v.display_name} (${v.license_plate || "Sem placa"})`,
+                              })),
+                            ]}
+                          />
                         </div>
                       )}
 
@@ -756,20 +758,22 @@ function EquipmentPlanDialog({
                           <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                             Equipamento do catálogo
                           </label>
-                          <select
+                          <Combobox
                             value={equipmentPlanId}
-                            onChange={(e) =>
-                              handleSelectTrackerPlan(e.target.value)
-                            }
-                            className={inputCls}
-                          >
-                            <option value="">Valor personalizado...</option>
-                            {trackerPlans.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} — {formatCurrencyCents(p.amount_cents)}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={handleSelectTrackerPlan}
+                            placeholder="Valor personalizado..."
+                            searchPlaceholder="Buscar equipamento..."
+                            options={[
+                              {
+                                value: "",
+                                label: "Valor personalizado...",
+                              },
+                              ...trackerPlans.map((p) => ({
+                                value: p.id,
+                                label: `${p.name} — ${formatCurrencyCents(p.amount_cents)}`,
+                              })),
+                            ]}
+                          />
                         </div>
                       )}
 
@@ -923,23 +927,26 @@ function EquipmentPlanDialog({
                         <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Tabela de instalação
                         </label>
-                        <select
+                        <Combobox
                           value={installationPlanId}
-                          onChange={(e) =>
-                            handleSelectInstallPlan(e.target.value)
-                          }
-                          className={inputCls}
-                        >
-                          {installPlans.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} — {formatCurrencyCents(p.amount_cents)}
-                            </option>
-                          ))}
-                          <option value="free">
-                            Cortesia / Isento (R$ 0,00)
-                          </option>
-                          <option value="">Valor personalizado...</option>
-                        </select>
+                          onChange={handleSelectInstallPlan}
+                          placeholder="Valor personalizado..."
+                          searchPlaceholder="Buscar tabela de instalação..."
+                          options={[
+                            ...installPlans.map((p) => ({
+                              value: p.id,
+                              label: `${p.name} — ${formatCurrencyCents(p.amount_cents)}`,
+                            })),
+                            {
+                              value: "free",
+                              label: "Cortesia / Isento (R$ 0,00)",
+                            },
+                            {
+                              value: "",
+                              label: "Valor personalizado...",
+                            },
+                          ]}
+                        />
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -1009,16 +1016,17 @@ function EquipmentPlanDialog({
                         <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Ciclo do Plano
                         </label>
-                        <select
+                        <Combobox
                           value={dataPlanCycle}
-                          onChange={(e) =>
-                            setDataPlanCycle(e.target.value as BillingCycle)
+                          onChange={(val) =>
+                            setDataPlanCycle(val as BillingCycle)
                           }
-                          className={inputCls}
-                        >
-                          <option value="monthly">Mensal Recorrente</option>
-                          <option value="yearly">Anual (12 meses)</option>
-                        </select>
+                          searchable={false}
+                          options={[
+                            { value: "monthly", label: "Mensal Recorrente" },
+                            { value: "yearly", label: "Anual (12 meses)" },
+                          ]}
+                        />
                       </div>
                       <div className="sm:col-span-3">
                         <label className="mb-1 block text-[11px] font-medium text-muted-foreground">

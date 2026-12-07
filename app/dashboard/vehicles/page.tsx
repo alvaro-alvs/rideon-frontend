@@ -34,6 +34,7 @@ import {
 import { DashboardShell } from "@/app/components/dashboard-shell";
 import { Button } from "@/app/components/ui/button";
 import { CalendarPicker } from "@/app/components/ui/calendar-picker";
+import { Combobox } from "@/app/components/ui/combobox";
 import { LiveTelemetryModal } from "@/app/dashboard/components/live-telemetry-modal";
 import { VehicleNicknameModal } from "@/app/components/vehicle-nickname-modal";
 import { VehicleSmartImport } from "@/app/components/vehicle-smart-import";
@@ -1085,37 +1086,40 @@ export default function VehiclesPage() {
 
                   {/* Brand Filter */}
                   {availableBrands.length > 1 && (
-                    <select
+                    <Combobox
                       value={brandFilter}
-                      onChange={(e) => {
-                        setBrandFilter(e.target.value);
+                      onChange={(val) => {
+                        setBrandFilter(val);
                         setAdminPage(1);
                       }}
-                      className="rounded-xl border border-border/70 bg-secondary/80 px-2.5 py-1.5 text-[11px] font-semibold text-foreground focus:border-primary focus:outline-none cursor-pointer"
-                      aria-label="Filtrar por marca"
-                    >
-                      <option value="all">Todas as Marcas</option>
-                      {availableBrands.map((brand) => (
-                        <option key={brand} value={brand}>
-                          {brand}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel="Filtrar por marca"
+                      searchPlaceholder="Buscar marca..."
+                      triggerClassName="border-border/70 bg-secondary/80 px-2.5 py-1.5 text-[11px] font-semibold"
+                      options={[
+                        { value: "all", label: "Todas as Marcas" },
+                        ...availableBrands.map((brand) => ({
+                          value: brand,
+                          label: brand,
+                        })),
+                      ]}
+                    />
                   )}
 
                   {/* Sort Selector */}
-                  <select
+                  <Combobox
                     value={sortBy}
-                    onChange={(e) =>
-                      setSortBy(e.target.value as "plate" | "model" | "status")
+                    onChange={(val) =>
+                      setSortBy(val as "plate" | "model" | "status")
                     }
-                    className="rounded-xl border border-border/70 bg-secondary/80 px-2.5 py-1.5 text-[11px] font-semibold text-foreground focus:border-primary focus:outline-none cursor-pointer"
-                    aria-label="Ordenar veículos"
-                  >
-                    <option value="plate">Ordenar: Placa</option>
-                    <option value="model">Ordenar: Modelo</option>
-                    <option value="status">Ordenar: Status GPS</option>
-                  </select>
+                    searchable={false}
+                    ariaLabel="Ordenar veículos"
+                    triggerClassName="border-border/70 bg-secondary/80 px-2.5 py-1.5 text-[11px] font-semibold"
+                    options={[
+                      { value: "plate", label: "Ordenar: Placa" },
+                      { value: "model", label: "Ordenar: Modelo" },
+                      { value: "status", label: "Ordenar: Status GPS" },
+                    ]}
+                  />
                 </div>
               </div>
             )}

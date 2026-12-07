@@ -50,6 +50,22 @@ function modalityShortLabel(mod?: string): string {
   return "Comodato (CFOP 5.908) + M2M";
 }
 
+const AUDIT_EVENT_LABELS: Record<string, string> = {
+  "contract.issued": "Contrato emitido",
+  "contract.resent": "Link reenviado",
+  "contract.viewed": "Visualizado pelo cliente",
+  "contract.otp_sent": "Código OTP enviado",
+  "contract.otp_verified": "Código OTP validado",
+  "contract.accepted": "Aceite eletrônico registrado",
+  "contract.pdf_sealed": "PDF selado (PAdES)",
+  "contract.declined": "Recusado pelo cliente",
+  "contract.revoked": "Contrato revogado",
+};
+
+function formatAuditEventLabel(type: string): string {
+  return AUDIT_EVENT_LABELS[type] || type;
+}
+
 export function ContractAcceptanceCard({
   summary,
   onOpenIssueModal,
@@ -446,7 +462,7 @@ export function ContractAcceptanceCard({
                       #{String(ev.sequence).padStart(2, "0")}
                     </span>
                     <span className="font-semibold text-foreground">
-                      {ev.event_type}
+                      {formatAuditEventLabel(ev.event_type)}
                     </span>
                     <span className="text-muted-foreground">
                       {formatDateTimeShort(ev.occurred_at_utc)}
@@ -454,6 +470,19 @@ export function ContractAcceptanceCard({
                     {ev.ip_address && (
                       <span className="font-mono text-[10px] text-muted-foreground">
                         IP {ev.ip_address}
+                      </span>
+                    )}
+                    {ev.metadata?.channel && (
+                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                        {ev.metadata.channel}
+                      </span>
+                    )}
+                    {ev.metadata?.evidence_sha256 && (
+                      <span
+                        title={`Evidência SHA-256: ${ev.metadata.evidence_sha256}`}
+                        className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                      >
+                        evid:{ev.metadata.evidence_sha256.slice(0, 10)}…
                       </span>
                     )}
                   </div>

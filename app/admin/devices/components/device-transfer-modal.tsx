@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRightLeft, Loader2, ShieldCheck, UserCheck, X } from "lucide-react";
 
+import { Combobox } from "@/app/components/ui/combobox";
 import type { Device } from "@/lib/types/device";
 import type { Manager } from "@/lib/types/manager";
 
@@ -117,20 +118,22 @@ export function DeviceTransferModal({ device, onClose, onTransferred }: Props) {
                 Carregando gerentes...
               </div>
             ) : (
-              <select
+              <Combobox
                 value={selectedManagerId}
-                onChange={(e) => setSelectedManagerId(e.target.value)}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
-              >
-                <option value="">
-                  Nenhum (Visível apenas para Tenant Admin)
-                </option>
-                {managers.map((mgr) => (
-                  <option key={mgr.id} value={mgr.id}>
-                    {mgr.email} ({mgr.status})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedManagerId}
+                searchPlaceholder="Buscar gerente..."
+                triggerClassName="text-sm"
+                options={[
+                  {
+                    value: "",
+                    label: "Nenhum (Visível apenas para Tenant Admin)",
+                  },
+                  ...managers.map((mgr) => ({
+                    value: mgr.id,
+                    label: `${mgr.email} (${mgr.status})`,
+                  })),
+                ]}
+              />
             )}
           </div>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Users,
@@ -22,10 +23,14 @@ import {
   ShieldCheck,
   Clock,
   Check,
+  ArrowUpRight,
+  CreditCard,
+  Receipt,
 } from "lucide-react";
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
 import { CalendarPicker } from "@/app/components/ui/calendar-picker";
+import { Combobox } from "@/app/components/ui/combobox";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { isPlatformOrTenantAdmin, isMasterAdmin } from "@/lib/auth";
 import { formatPhone, validatePhone } from "@/lib/phone";
@@ -43,10 +48,29 @@ export default function AdminCustomersPage() {
   const [managers, setManagers] = useState<Manager[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [vehicleFilter, setVehicleFilter] = useState<"all" | "pending" | "has_vehicles" | "no_vehicles">("all");
-  const [tenantFilter, setTenantFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("search") || "";
+  });
+  const [vehicleFilter, setVehicleFilter] = useState<"all" | "pending" | "has_vehicles" | "no_vehicles">(() => {
+    if (typeof window === "undefined") return "all";
+    const filterParam = new URLSearchParams(window.location.search).get("filter");
+    if (
+      filterParam === "pending" ||
+      filterParam === "has_vehicles" ||
+      filterParam === "no_vehicles" ||
+      filterParam === "all"
+    ) {
+      return filterParam;
+    }
+    return "all";
+  });
+  const [tenantFilter, setTenantFilter] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    return new URLSearchParams(window.location.search).get("tenant_id") || "all";
+  });
   const [reviewingCustomerId, setReviewingCustomerId] = useState<string | null>(null);
+  const isMaster = currentUser.status === "authenticated" && isMasterAdmin(currentUser.user.role);
 
   // Create Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -215,21 +239,6 @@ export default function AdminCustomersPage() {
 
   // Role Protection: Gerentes or Master Admin
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const filterParam = params.get("filter");
-      if (
-        filterParam === "pending" ||
-        filterParam === "has_vehicles" ||
-        filterParam === "no_vehicles" ||
-        filterParam === "all"
-      ) {
-        setVehicleFilter(filterParam);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
     if (currentUser.status === "loading") return;
     if (currentUser.status === "unauthenticated") {
       router.replace(`/login?expired=1&from=${encodeURIComponent("/admin/customers")}`);
@@ -392,14 +401,22 @@ export default function AdminCustomersPage() {
   };
 
   const filteredCustomers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return customers.filter((c) => {
-      const q = searchQuery.toLowerCase();
       const matchesSearch =
+        !q ||
         c.name.toLowerCase().includes(q) ||
         c.email.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
         (c.tenant_name && c.tenant_name.toLowerCase().includes(q)) ||
-        (c.manager_name && c.manager_name.toLowerCase().includes(q));
+        (c.manager_name && c.manager_name.toLowerCase().includes(q)) ||
+        (c.manager_email && c.manager_email.toLowerCase().includes(q)) ||
+        (c.motorcycles &&
+          c.motorcycles.some(
+            (m) =>
+              m.license_plate.toLowerCase().includes(q) ||
+              (m.device?.serial_number && m.device.serial_number.toLowerCase().includes(q)),
+          ));
 
       const matchesVehicle =
         vehicleFilter === "all" ||
@@ -523,26 +540,37 @@ export default function AdminCustomersPage() {
                 placeholder="Buscar por nome, e-mail, telefone ou empresa..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-4 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-14 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {currentUser.status === "authenticated" && isMasterAdmin(currentUser.user.role) && tenants.length > 0 && (
                 <div className="flex items-center gap-1.5">
                   <Building2 className="size-3.5 text-muted-foreground" />
-                  <select
+                  <Combobox
                     value={tenantFilter}
-                    onChange={(e) => setTenantFilter(e.target.value)}
-                    className="rounded-xl bg-background/60 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary focus:outline-none"
-                  >
-                    <option value="all">Todas as Empresas</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.trade_name || t.legal_name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTenantFilter}
+                    ariaLabel="Filtrar por empresa"
+                    searchPlaceholder="Buscar empresa..."
+                    triggerClassName="border-border/60 bg-background/60 py-2 font-medium min-w-[170px]"
+                    options={[
+                      { value: "all", label: "Todas as Empresas" },
+                      ...tenants.map((t) => ({
+                        value: t.id,
+                        label: t.trade_name || t.legal_name,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
 
@@ -646,15 +674,21 @@ export default function AdminCustomersPage() {
                                 Inativo / Recusado
                               </span>
                             )}
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            <Link
+                              href={`/admin/vehicles?customer_id=${encodeURIComponent(cust.id)}`}
+                              title="Ver veículos deste cliente"
+                              className={`group/link inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                                 cust.motorcycle_count > 0
-                                  ? "bg-emerald-500/15 text-emerald-400"
-                                  : "bg-secondary text-muted-foreground"
+                                  ? "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                                  : "bg-secondary text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
                               }`}
                             >
-                              {cust.motorcycle_count} / {cust.vehicle_limit || 1} {(cust.vehicle_limit || 1) === 1 ? "Veículo" : "Veículos"}
-                            </span>
+                              <span>
+                                {cust.motorcycle_count} / {cust.vehicle_limit || 1}{" "}
+                                {(cust.vehicle_limit || 1) === 1 ? "Veículo" : "Veículos"}
+                              </span>
+                              <ArrowUpRight className="size-2.5 opacity-60 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                            </Link>
                             {cust.motorcycle_count >= (cust.vehicle_limit || 1) && (
                               <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
                                 Limite Atingido
@@ -681,20 +715,46 @@ export default function AdminCustomersPage() {
 
                       {/* Tenant, Manager & Quick Actions */}
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-secondary/70 px-2.5 py-1 text-[11px] font-medium text-foreground">
-                          <Building2 className="size-3 text-primary shrink-0" />
-                          <span className="truncate max-w-[140px]">
-                            {cust.tenant_name || cust.tenant_slug || "Empresa Parceira"}
+                        {cust.tenant_slug || cust.tenant_name ? (
+                          <Link
+                            href={`/admin/tenants?search=${encodeURIComponent(cust.tenant_slug || cust.tenant_name || "")}`}
+                            title="Ver organização"
+                            className="group/link inline-flex items-center gap-1 rounded-lg bg-secondary/70 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary hover:text-primary"
+                          >
+                            <Building2 className="size-3 text-primary shrink-0" />
+                            <span className="truncate max-w-[140px]">
+                              {cust.tenant_name || cust.tenant_slug}
+                            </span>
+                            <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-secondary/70 px-2.5 py-1 text-[11px] font-medium text-foreground">
+                            <Building2 className="size-3 text-primary shrink-0" />
+                            <span className="truncate max-w-[140px]">Empresa Parceira</span>
                           </span>
-                        </span>
+                        )}
 
                         {cust.manager_email ? (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
-                            <ShieldCheck className="size-3 shrink-0" />
-                            <span className="truncate max-w-[150px]" title={cust.manager_email}>
-                              {cust.manager_name || cust.manager_email}
+                          isMaster ? (
+                            <Link
+                              href={`/admin/managers?search=${encodeURIComponent(cust.manager_email)}`}
+                              title={`Ver gerente (${cust.manager_email})`}
+                              className="group/link inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
+                            >
+                              <ShieldCheck className="size-3 shrink-0" />
+                              <span className="truncate max-w-[150px]">
+                                {cust.manager_name || cust.manager_email}
+                              </span>
+                              <ArrowUpRight className="size-2.5 opacity-60 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                            </Link>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
+                              <ShieldCheck className="size-3 shrink-0" />
+                              <span className="truncate max-w-[150px]" title={cust.manager_email}>
+                                {cust.manager_name || cust.manager_email}
+                              </span>
                             </span>
-                          </span>
+                          )
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-lg bg-secondary/50 px-2.5 py-1 text-[11px] text-muted-foreground">
                             Sem Gestor
@@ -711,7 +771,7 @@ export default function AdminCustomersPage() {
                           <span>Limite: {cust.vehicle_limit || 1}</span>
                         </button>
 
-                        {currentUser.status === "authenticated" && isMasterAdmin(currentUser.user.role) && (
+                        {isMaster && (
                           <button
                             type="button"
                             onClick={() => handleOpenAssignModal(cust)}
@@ -749,37 +809,101 @@ export default function AdminCustomersPage() {
                       </div>
                     </div>
 
-                    {/* Linked Vehicles Inline Strip */}
-                    {cust.motorcycles && cust.motorcycles.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-13.5 text-xs">
-                        <span className="text-[11px] font-medium text-muted-foreground">Veículos:</span>
-                        {cust.motorcycles.map((m) => (
-                          <div
-                            key={m.id}
-                            className="inline-flex items-center gap-2 rounded-lg bg-secondary/40 px-2.5 py-1 text-xs"
+                    {/* Linked Vehicles, Equipment & Financial Quick-Links Strip */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pl-0 sm:pl-13.5 text-xs">
+                      {cust.motorcycles && cust.motorcycles.length > 0 ? (
+                        <>
+                          <Link
+                            href={`/admin/vehicles?customer_id=${encodeURIComponent(cust.id)}`}
+                            title="Ver todos os veículos deste cliente"
+                            className="text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                           >
-                            <Bike className="size-3 text-primary" />
-                            <span
-                              className="font-semibold text-foreground"
-                              title={formatVehicleModel(m)}
+                            Veículos:
+                          </Link>
+                          {cust.motorcycles.map((m) => (
+                            <div
+                              key={m.id}
+                              className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-secondary/40 px-2 py-1 text-xs"
                             >
-                              {formatVehicleDisplayName(m)}
-                            </span>
-                            <span className="font-mono text-[11px] text-muted-foreground uppercase">
-                              {m.license_plate}
-                            </span>
-                            {m.device ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-cyan-400">
-                                <Cpu className="size-3" />
-                                {m.device.serial_number}
-                              </span>
-                            ) : (
-                              <span className="text-[11px] text-amber-400">Sem IMEI</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                              <Link
+                                href={`/admin/vehicles?customer_id=${encodeURIComponent(cust.id)}&search=${encodeURIComponent(m.license_plate || m.model)}`}
+                                title={`Ver veículo ${m.license_plate} em Veículos & Frota`}
+                                className="group/link inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-background/60"
+                              >
+                                <Bike className="size-3 text-primary" />
+                                <span
+                                  className="font-semibold text-foreground group-hover/link:text-primary transition-colors"
+                                  title={formatVehicleModel(m)}
+                                >
+                                  {formatVehicleDisplayName(m)}
+                                </span>
+                                <span className="font-mono text-[11px] text-muted-foreground uppercase">
+                                  {m.license_plate}
+                                </span>
+                                <ArrowUpRight className="size-2.5 text-muted-foreground opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                              </Link>
+
+                              <span className="h-3 w-px bg-border/60" aria-hidden="true" />
+
+                              {m.device ? (
+                                <Link
+                                  href={`/admin/devices?search=${encodeURIComponent(m.device.serial_number)}`}
+                                  title={`Ver equipamento ${m.device.serial_number} em Equipamentos`}
+                                  className="group/link inline-flex items-center gap-1 rounded px-1 py-0.5 font-mono text-[11px] font-semibold text-cyan-400 transition-colors hover:bg-cyan-500/10 hover:text-cyan-300"
+                                >
+                                  <Cpu className="size-3" />
+                                  <span>{m.device.serial_number}</span>
+                                  <ArrowUpRight className="size-2.5 opacity-60 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                                </Link>
+                              ) : (
+                                <Link
+                                  href={`/admin/vehicles?customer_id=${encodeURIComponent(cust.id)}&search=${encodeURIComponent(m.license_plate || m.model)}&tracker=unlinked`}
+                                  title="Ir para Veículos para vincular rastreador"
+                                  className="group/link inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-amber-400/90 transition-colors hover:bg-amber-500/10 hover:text-amber-300"
+                                >
+                                  <span>Sem IMEI</span>
+                                  <ArrowUpRight className="size-2.5 opacity-60 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                                </Link>
+                              )}
+                            </div>
+                          ))}
+                          <span
+                            className="hidden sm:inline-block h-3 w-px bg-border/50"
+                            aria-hidden="true"
+                          />
+                        </>
+                      ) : (
+                        <Link
+                          href={`/admin/vehicles?customer_id=${encodeURIComponent(cust.id)}`}
+                          title={`Ver veículos de ${cust.name}`}
+                          className="group/qlink inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                        >
+                          <Bike className="size-3 text-muted-foreground/80 group-hover/qlink:text-primary transition-colors" />
+                          <span>Veículos</span>
+                          <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                        </Link>
+                      )}
+
+                      <Link
+                        href={`/admin/financial?tab=customers&rider_id=${encodeURIComponent(cust.id)}&search=${encodeURIComponent(cust.email || cust.name)}&open=charges`}
+                        title={`Ver cobranças de ${cust.name}`}
+                        className="group/qlink inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                      >
+                        <CreditCard className="size-3 text-muted-foreground/80 group-hover/qlink:text-primary transition-colors" />
+                        <span>Cobranças</span>
+                        <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                      </Link>
+
+                      <Link
+                        href={`/admin/financial?rider_id=${encodeURIComponent(cust.id)}`}
+                        title={`Ver adesão e contratos de ${cust.name}`}
+                        className="group/qlink inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                      >
+                        <Receipt className="size-3 text-muted-foreground/80 group-hover/qlink:text-emerald-400 transition-colors" />
+                        <span>Adesão</span>
+                        <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                      </Link>
+                    </div>
                   </div>
                 );
               })}
@@ -825,22 +949,24 @@ export default function AdminCustomersPage() {
                         <Building2 className="size-3.5 text-primary" />
                         Empresa / Tenant *
                       </label>
-                      <select
+                      <Combobox
                         required
                         value={formTenantId}
-                        onChange={(e) => {
-                          setFormTenantId(e.target.value);
+                        onChange={(val) => {
+                          setFormTenantId(val);
                           setFormManagerId("");
                         }}
-                        className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                      >
-                        <option value="">Selecione o Tenant</option>
-                        {tenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.trade_name || t.legal_name} ({t.slug})
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Selecione o Tenant"
+                        searchPlaceholder="Buscar tenant..."
+                        triggerClassName="py-2"
+                        options={[
+                          { value: "", label: "Selecione o Tenant" },
+                          ...tenants.map((t) => ({
+                            value: t.id,
+                            label: `${t.trade_name || t.legal_name} (${t.slug})`,
+                          })),
+                        ]}
+                      />
                     </div>
 
                     <div className="space-y-1.5">
@@ -848,26 +974,31 @@ export default function AdminCustomersPage() {
                         <ShieldCheck className="size-3.5 text-primary" />
                         Gerente Responsável
                       </label>
-                      <select
+                      <Combobox
                         value={formManagerId}
-                        onChange={(e) => setFormManagerId(e.target.value)}
+                        onChange={setFormManagerId}
                         disabled={!formTenantId}
-                        className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
-                      >
-                        <option value="">Sem gerente vinculado</option>
-                        {currentUser.user.id && (
-                          <option value={currentUser.user.id}>
-                            Admin Raiz ({currentUser.user.email}) — Assinante Direto
-                          </option>
-                        )}
-                        {managers
-                          .filter((m) => m.tenant_id === formTenantId)
-                          .map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.email} ({m.role})
-                            </option>
-                          ))}
-                      </select>
+                        placeholder="Sem gerente vinculado"
+                        searchPlaceholder="Buscar gerente..."
+                        triggerClassName="py-2"
+                        options={[
+                          { value: "", label: "Sem gerente vinculado" },
+                          ...(currentUser.user.id
+                            ? [
+                                {
+                                  value: currentUser.user.id,
+                                  label: `Admin Raiz (${currentUser.user.email}) — Assinante Direto`,
+                                },
+                              ]
+                            : []),
+                          ...managers
+                            .filter((m) => m.tenant_id === formTenantId)
+                            .map((m) => ({
+                              value: m.id,
+                              label: `${m.email} (${m.role})`,
+                            })),
+                        ]}
+                      />
                     </div>
                   </div>
                 ) : (
@@ -1095,21 +1226,23 @@ export default function AdminCustomersPage() {
                   <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Selecione o Gestor Responsável
                   </label>
-                  <select
+                  <Combobox
                     required
                     value={selectedManagerId}
-                    onChange={(e) => setSelectedManagerId(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
-                  >
-                    <option value="">Selecione o Gestor Responsável</option>
-                    {managers
-                      .filter((m) => !assigningCustomer.tenant_id || m.tenant_id === assigningCustomer.tenant_id)
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.email} {m.tenant_name ? `(${m.tenant_name})` : ""}
-                        </option>
-                      ))}
-                  </select>
+                    onChange={setSelectedManagerId}
+                    placeholder="Selecione o Gestor Responsável"
+                    searchPlaceholder="Buscar gestor..."
+                    triggerClassName="font-bold"
+                    options={[
+                      { value: "", label: "Selecione o Gestor Responsável" },
+                      ...managers
+                        .filter((m) => !assigningCustomer.tenant_id || m.tenant_id === assigningCustomer.tenant_id)
+                        .map((m) => ({
+                          value: m.id,
+                          label: `${m.email}${m.tenant_name ? ` (${m.tenant_name})` : ""}`,
+                        })),
+                    ]}
+                  />
                   <p className="mt-1 text-[11px] text-muted-foreground">
                     O gestor terá acesso à carteira deste cliente e seus veículos.
                   </p>

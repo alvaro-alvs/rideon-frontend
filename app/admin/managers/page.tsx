@@ -2,8 +2,10 @@
 
 import { useEffect, useState, useMemo } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   Building2,
   Cpu,
   Mail,
@@ -24,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
+import { Combobox } from "@/app/components/ui/combobox";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { isMasterAdmin } from "@/lib/auth";
 import type { Manager } from "@/lib/types/manager";
@@ -36,7 +39,10 @@ export default function AdminManagersPage() {
   const [managers, setManagers] = useState<Manager[]>([]);
   const [tenants, setTenants] = useState<TenantItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("search") || "";
+  });
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -310,8 +316,17 @@ export default function AdminManagersPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar por e-mail do gerente, nome da empresa ou slug..."
-                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-4 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+                className="w-full rounded-xl bg-background/60 py-2.5 pl-10 pr-14 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1 rounded-xl bg-background/50 p-1 text-xs">
@@ -404,9 +419,13 @@ export default function AdminManagersPage() {
                             <Mail className="size-3" />
                             {m.email}
                           </span>
-                          <span className="inline-flex items-center gap-1">
+                          <Link
+                            href={`/admin/tenants?search=${encodeURIComponent(m.tenant_slug || m.tenant_name || "")}`}
+                            title="Ver organização"
+                            className="group/link inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-secondary/60 hover:text-primary"
+                          >
                             <Building2 className="size-3 text-primary" />
-                            <span className="font-medium text-foreground">
+                            <span className="font-medium text-foreground group-hover/link:text-primary transition-colors">
                               {m.tenant_name || "RideOn Default"}
                             </span>
                             {m.tenant_slug && (
@@ -414,29 +433,44 @@ export default function AdminManagersPage() {
                                 ({m.tenant_slug})
                               </span>
                             )}
-                          </span>
+                            <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                          </Link>
                         </div>
                       </div>
                     </div>
 
                     {/* Inline Operation Stats & Status */}
                     <div className="flex flex-wrap items-center gap-6 text-xs">
-                      <div className="flex items-center gap-5">
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-4">
+                        <Link
+                          href={`/admin/devices?search=${encodeURIComponent(m.email)}`}
+                          title={`Ver equipamentos de ${m.email}`}
+                          className="group/link flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-secondary/60"
+                        >
                           <Cpu className="size-3.5 text-cyan-400" />
-                          <span className="font-display font-bold tabular-nums text-foreground">
+                          <span className="font-display font-bold tabular-nums text-foreground group-hover/link:text-cyan-400 transition-colors">
                             {m.device_count || 0}
                           </span>
-                          <span className="text-muted-foreground">equip.</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
+                          <span className="text-muted-foreground group-hover/link:text-foreground transition-colors">
+                            equip.
+                          </span>
+                          <ArrowUpRight className="size-2.5 text-muted-foreground opacity-40 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                        </Link>
+                        <Link
+                          href={`/admin/customers?search=${encodeURIComponent(m.email)}`}
+                          title={`Ver clientes de ${m.email}`}
+                          className="group/link flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-secondary/60"
+                        >
                           <Users className="size-3.5 text-purple-400" />
-                          <span className="font-display font-bold tabular-nums text-foreground">
+                          <span className="font-display font-bold tabular-nums text-foreground group-hover/link:text-purple-400 transition-colors">
                             {m.customer_count || 0}
                           </span>
-                          <span className="text-muted-foreground">clientes</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
+                          <span className="text-muted-foreground group-hover/link:text-foreground transition-colors">
+                            clientes
+                          </span>
+                          <ArrowUpRight className="size-2.5 text-muted-foreground opacity-40 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                        </Link>
+                        <div className="flex items-center gap-1.5 px-1">
                           <Bike className="size-3.5 text-emerald-400" />
                           <span className="font-display font-bold tabular-nums text-foreground">
                             {m.motorcycle_count || 0}
@@ -497,22 +531,22 @@ export default function AdminManagersPage() {
                 <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                   Empresa / Tenant *
                 </label>
-                <div className="relative">
-                  <Building2 className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                  <select
-                    value={formTenantId}
-                    onChange={(e) => setFormTenantId(e.target.value)}
-                    required
-                    className="w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-4 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="">Selecione uma empresa...</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.trade_name || t.legal_name} ({t.slug})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Combobox
+                  value={formTenantId}
+                  onChange={setFormTenantId}
+                  required
+                  icon={<Building2 className="size-4" />}
+                  placeholder="Selecione uma empresa..."
+                  searchPlaceholder="Buscar empresa..."
+                  triggerClassName="font-medium"
+                  options={[
+                    { value: "", label: "Selecione uma empresa..." },
+                    ...tenants.map((t) => ({
+                      value: t.id,
+                      label: `${t.trade_name || t.legal_name} (${t.slug})`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>
@@ -536,20 +570,20 @@ export default function AdminManagersPage() {
                 <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                   Perfil / Função *
                 </label>
-                <div className="relative">
-                  <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                  <select
-                    value={formRole}
-                    onChange={(e) =>
-                      setFormRole(e.target.value as "manager" | "tenant_admin" | "tenant_owner")
-                    }
-                    className="w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-4 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="manager">Gerente (Carteira Própria)</option>
-                    <option value="tenant_admin">Administrador do Tenant</option>
-                    <option value="tenant_owner">Proprietário do Tenant</option>
-                  </select>
-                </div>
+                <Combobox
+                  value={formRole}
+                  onChange={(val) =>
+                    setFormRole(val as "manager" | "tenant_admin" | "tenant_owner")
+                  }
+                  searchable={false}
+                  icon={<ShieldCheck className="size-4" />}
+                  triggerClassName="font-medium"
+                  options={[
+                    { value: "manager", label: "Gerente (Carteira Própria)" },
+                    { value: "tenant_admin", label: "Administrador do Tenant" },
+                    { value: "tenant_owner", label: "Proprietário do Tenant" },
+                  ]}
+                />
               </div>
 
               <div>

@@ -13,10 +13,14 @@ import {
 } from "lucide-react";
 
 import { billingCommands } from "@/hooks/use-onboarding-cqrs";
-import { formatCurrencyCents } from "@/lib/financial-format";
+import {
+  formatCurrencyCents,
+  PLAN_CATEGORY_LABELS,
+} from "@/lib/financial-format";
 import type {
   OnboardingReadModel,
   PaymentMethod,
+  PlanCategory,
   StageChargeView,
   TimelineStepView,
 } from "@/lib/types/financial";
@@ -87,6 +91,12 @@ function ApprovePaymentDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [saving, onClose]);
 
+  const isUnified =
+    step.key === "adhesion_unified" || Boolean(targetCharge?.is_unified);
+  const coveredLabels = (targetCharge?.covered_stages ?? [])
+    .map((k) => PLAN_CATEGORY_LABELS[k as PlanCategory] ?? k)
+    .filter(Boolean);
+
   const displayAmount = targetCharge
     ? targetCharge.amount_cents
     : step.billed_amount_cents > step.paid_amount_cents
@@ -100,7 +110,7 @@ function ApprovePaymentDialog({
     try {
       const updated = await billingCommands.approveStagePayment({
         riderId,
-        stageKey: step.key,
+        stageKey: isUnified ? "adhesion_unified" : step.key,
         invoice_id: targetCharge?.invoice_id,
         amount_cents: displayAmount,
         payment_method: method,
@@ -134,10 +144,12 @@ function ApprovePaymentDialog({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
               <CheckCircle2 className="size-3" />
-              Aprovação de Etapa
+              {isUnified ? "Aprovação Unificada" : "Aprovação de Etapa"}
             </div>
             <h2 className="font-display text-base font-bold text-foreground">
-              Aprovar Pagamento — {step.title}
+              {isUnified
+                ? "Aprovar Cobrança Unificada"
+                : `Aprovar Pagamento — ${step.title}`}
             </h2>
             <p className="text-xs text-muted-foreground">
               {customerName} •{" "}
@@ -162,7 +174,18 @@ function ApprovePaymentDialog({
               <Sparkles className="size-3 text-emerald-400" />
               Efeito na Timeline:
             </span>{" "}
-            ao confirmar, esta etapa ficará <strong>verde</strong> na linha do tempo e liberará automaticamente o próximo passo da adesão.
+            {isUnified && coveredLabels.length > 0 ? (
+              <>
+                ao confirmar, as etapas{" "}
+                <strong>{coveredLabels.join(" + ")}</strong> ficarão{" "}
+                <strong>verdes</strong> simultaneamente na linha do tempo.
+              </>
+            ) : (
+              <>
+                ao confirmar, esta etapa ficará <strong>verde</strong> na linha
+                do tempo e liberará automaticamente o próximo passo da adesão.
+              </>
+            )}
           </div>
 
           <div>

@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
+  ArrowUpRight,
   Bike,
   CheckCircle2,
   ChevronDown,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  User,
   Wand2,
   Wifi,
 } from "lucide-react";
@@ -22,6 +25,7 @@ import { ApprovePaymentModal } from "@/app/admin/financial/components/approve-pa
 import { ContractAcceptanceCard } from "@/app/admin/financial/components/contract-acceptance-card";
 import { EquipmentPlanModal } from "@/app/admin/financial/components/equipment-plan-modal";
 import { AdhesionInsights } from "@/app/admin/financial/components/financial-insights";
+import { GenerateAdhesionChargeModal } from "@/app/admin/financial/components/generate-adhesion-charge-modal";
 import { IssueContractModal } from "@/app/admin/financial/components/issue-contract-modal";
 import { StageChargeModal } from "@/app/admin/financial/components/stage-charge-modal";
 import { billingCommands, billingQueries } from "@/hooks/use-onboarding-cqrs";
@@ -78,6 +82,7 @@ interface AdhesionWorkspaceTabProps {
   userRole?: string;
   focusRiderId?: string | null;
   refreshTrigger?: number;
+  headerSlot?: React.ReactNode;
   onOpenPlansTab?: () => void;
   onBillingMutated?: () => Promise<void> | void;
   onPortfolioLoaded?: (total: number, allReady: number) => void;
@@ -88,6 +93,7 @@ export function AdhesionWorkspaceTab({
   userRole,
   focusRiderId,
   refreshTrigger = 0,
+  headerSlot,
   onBillingMutated,
   onPortfolioLoaded,
 }: AdhesionWorkspaceTabProps) {
@@ -131,6 +137,7 @@ export function AdhesionWorkspaceTab({
 
   // Modals
   const [equipmentModalOpen, setEquipmentModalOpen] = useState(false);
+  const [generateModalOpen, setGenerateModalOpen] = useState(false);
   const [issueContractModalOpen, setIssueContractModalOpen] = useState(false);
   const [editingEquipment, setEditingEquipment] =
     useState<AcquiredEquipment | null>(null);
@@ -296,29 +303,30 @@ export function AdhesionWorkspaceTab({
     await loadCustomerDetail(riderId);
   };
 
-  const handleGenerateAllCharges = async () => {
-    if (!selectedDetail) return;
-    setBusyAction("generate-package");
-    setError("");
-    try {
-      const res = await billingCommands.generatePackageCharges({
-        riderId: selectedDetail.rider_id,
-      });
-      applyUpdatedOnboarding(res.onboarding);
-      showToast(
-        res.created_count > 0
-          ? `${res.created_count} cobrança(s) gerada(s) na linha do tempo!`
-          : "Todas as etapas já possuem cobrança ou estão liberadas.",
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Falha ao gerar pacote de cobranças.",
-      );
-    } finally {
-      setBusyAction(null);
-    }
+  const handleOpenUnifiedApprove = (charge: StageChargeView) => {
+    const unifiedStep: TimelineStepView = {
+      step_number: 0,
+      key: "adhesion_unified",
+      title: "Cobrança Unificada da Adesão",
+      subtitle: "Fatura consolidada",
+      description: "",
+      plan_category: "general",
+      default_cycle: charge.billing_cycle,
+      status: charge.status === "overdue" ? "overdue" : "awaiting_payment",
+      is_green: false,
+      unlocked: true,
+      suggested_amount_cents: charge.amount_cents,
+      billed_amount_cents: charge.amount_cents,
+      paid_amount_cents: 0,
+      open_charges_count: 1,
+      allowed_payment_methods: charge.allowed_payment_methods ?? [
+        "pix",
+        "card",
+        "manual",
+      ],
+      charges: [charge],
+    };
+    setApproveModalState({ step: unifiedStep, charge });
   };
 
   const handleToggleWaiver = async (step: TimelineStepView, waived: boolean) => {
@@ -396,29 +404,50 @@ export function AdhesionWorkspaceTab({
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="flex items-center gap-2 rounded-2xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
-          <AlertCircle className="size-4 shrink-0" />
-          <span>{error}</span>
+      {/* Top Section: Header + Unified Financial Dashboard */}
+      <section className="w-full space-y-6 rounded-3xl bg-card/85 p-5 sm:p-7">
+        {headerSlot}
+
+        {error && (
+          <div className="flex items-center gap-2 rounded-2xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {toastMessage && (
+          <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-200">
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+            <span>{toastMessage}</span>
+          </div>
+        )}
+
+        <AdhesionInsights
+          portfolio={portfolio}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+        />
+      </section>
+
+      {/* Bottom Section: Separated Contracts & Billing Management */}
+      <section className="w-full space-y-5 rounded-3xl bg-card/85 p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+          <div>
+            <h2 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
+              Gestão de Contratos & Cobranças
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Selecione um cliente para acompanhar contratos, equipamentos, cobranças e liberações.
+            </p>
+          </div>
+          <span className="rounded-full bg-white/[0.04] px-3 py-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+            {filteredCustomers.length}{" "}
+            {filteredCustomers.length === 1 ? "cliente" : "clientes"}
+          </span>
         </div>
-      )}
 
-      {toastMessage && (
-        <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-200">
-          <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* KPIs + Smooth Visual Charts (No preset values card, no harsh borders) */}
-      <AdhesionInsights
-        portfolio={portfolio}
-        statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
-      />
-
-      {/* Clean Master-Detail Workspace */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Clean Master-Detail Workspace */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left Column: Focused Customer List */}
         <div className="space-y-3 xl:col-span-4">
           <div className="relative">
@@ -592,6 +621,24 @@ export function AdhesionWorkspaceTab({
                           selectedDetail.customer_email}
                       </span>
                     )}
+                    <Link
+                      href={`/admin/customers?search=${encodeURIComponent(selectedDetail.customer_email || selectedDetail.customer_name)}`}
+                      title="Ver cadastro do cliente"
+                      className="group/qlink inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground/80 transition-colors hover:bg-white/[0.06] hover:text-foreground"
+                    >
+                      <User className="size-2.5 text-muted-foreground/70 group-hover/qlink:text-primary transition-colors" />
+                      <span>Cliente</span>
+                      <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                    </Link>
+                    <Link
+                      href={`/admin/vehicles?customer_id=${encodeURIComponent(selectedDetail.rider_id)}`}
+                      title={`Ver veículos de ${selectedDetail.customer_name}`}
+                      className="group/qlink inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground/80 transition-colors hover:bg-white/[0.06] hover:text-foreground"
+                    >
+                      <Bike className="size-2.5 text-muted-foreground/70 group-hover/qlink:text-primary transition-colors" />
+                      <span>Veículos</span>
+                      <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                    </Link>
                   </div>
                 </div>
 
@@ -611,14 +658,11 @@ export function AdhesionWorkspaceTab({
                   {!selectedDetail.is_all_ready && (
                     <button
                       type="button"
-                      disabled={busyAction === "generate-package"}
-                      onClick={handleGenerateAllCharges}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      onClick={() => setGenerateModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 cursor-pointer"
                     >
                       <Wand2 className="size-3.5" />
-                      {busyAction === "generate-package"
-                        ? "Gerando..."
-                        : "Gerar Cobranças"}
+                      Gerar Cobrança
                     </button>
                   )}
                 </div>
@@ -684,17 +728,18 @@ export function AdhesionWorkspaceTab({
                               />
                             </button>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                title="Editar equipamento e plano"
+                                title="Editar equipamento, valores e meios de pagamento"
                                 onClick={() => {
                                   setEditingEquipment(eq);
                                   setEquipmentModalOpen(true);
                                 }}
-                                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-emerald-500 cursor-pointer"
                               >
                                 <Pencil className="size-3" />
+                                Editar
                               </button>
                               {isConfirming ? (
                                 <button
@@ -804,6 +849,7 @@ export function AdhesionWorkspaceTab({
                 onApproveStage={(step, charge) =>
                   setApproveModalState({ step, charge })
                 }
+                onApproveUnifiedCharge={handleOpenUnifiedApprove}
                 onToggleWaiver={handleToggleWaiver}
                 onDeleteCharge={handleDeleteCharge}
               />
@@ -811,6 +857,7 @@ export function AdhesionWorkspaceTab({
           )}
         </div>
       </div>
+      </section>
 
       {/* Equipment + Assigned M2M Plan Modal */}
       {selectedDetail && (
@@ -865,12 +912,44 @@ export function AdhesionWorkspaceTab({
           step={chargeModalStep}
           riderId={selectedDetail.rider_id}
           customerName={selectedDetail.customer_name}
-          plans={plans}
           equipments={selectedDetail.equipments}
+          onEditEquipment={(eq) => {
+            setChargeModalStep(null);
+            setEditingEquipment(eq);
+            setEquipmentModalOpen(true);
+          }}
+          onAddEquipment={() => {
+            setChargeModalStep(null);
+            setEditingEquipment(null);
+            setEquipmentModalOpen(true);
+          }}
           onClose={() => setChargeModalStep(null)}
           onSaved={(updated) => {
             applyUpdatedOnboarding(updated);
             showToast("Cobrança da etapa registrada na timeline!");
+          }}
+        />
+      )}
+
+      {/* Unified / Selectable Adhesion Charge Generation Modal */}
+      {selectedDetail && (
+        <GenerateAdhesionChargeModal
+          open={generateModalOpen}
+          onboarding={selectedDetail}
+          onClose={() => setGenerateModalOpen(false)}
+          onGenerated={({ created_count, onboarding, mode }) => {
+            applyUpdatedOnboarding(onboarding);
+            if (created_count === 0) {
+              showToast(
+                "Nenhuma nova cobrança gerada — etapas já cobradas ou liberadas.",
+              );
+            } else if (mode === "unified") {
+              showToast("Cobrança única unificada gerada com sucesso!");
+            } else {
+              showToast(
+                `${created_count} cobrança(s) gerada(s) na linha do tempo!`,
+              );
+            }
           }}
         />
       )}

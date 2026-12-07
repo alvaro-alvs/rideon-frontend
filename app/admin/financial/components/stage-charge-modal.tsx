@@ -4,26 +4,28 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
   AlertCircle,
+  Banknote,
   Calendar,
   CheckCircle2,
   Clock,
-  Sparkles,
+  CreditCard,
+  Info,
+  Pencil,
+  QrCode,
   X,
 } from "lucide-react";
 
-import { PaymentMethodsPicker } from "@/app/admin/financial/components/payment-methods-picker";
+import { Combobox } from "@/app/components/ui/combobox";
 import { billingCommands } from "@/hooks/use-onboarding-cqrs";
 import {
   formatBillingCycleLabel,
   formatCurrencyCents,
-  formatPriceInputFromDigits,
   normalizeSelectedMethods,
-  parsePriceInputToCents,
+  PAYMENT_METHOD_LABELS,
 } from "@/lib/financial-format";
 import type {
   AcquiredEquipment,
   BillingCycle,
-  BillingPlan,
   OnboardingReadModel,
   PaymentMethod,
   TimelineStepView,
@@ -43,12 +45,46 @@ function addDaysLocalISO(days: number): string {
   );
 }
 
+function getPeripheralsCents(eq: AcquiredEquipment): number {
+  if (eq.peripherals && eq.peripherals.length > 0) {
+    const sum = eq.peripherals.reduce((acc, p) => acc + (p.amount_cents || 0), 0);
+    if (sum > 0) return sum;
+    return eq.peripherals_amount_cents ?? 0;
+  }
+  return eq.peripherals_amount_cents ?? 0;
+}
+
+function PaymentMethodIcon({
+  method,
+  className,
+}: {
+  method: PaymentMethod;
+  className?: string;
+}) {
+  switch (method) {
+    case "pix":
+      return <QrCode className={className} />;
+    case "card":
+      return <CreditCard className={className} />;
+    default:
+      return <Banknote className={className} />;
+  }
+}
+
+type LineItem = {
+  title: string;
+  subtitle?: string;
+  amountCents: number;
+  isSubItem?: boolean;
+};
+
 interface StageChargeModalProps {
   step: TimelineStepView | null;
   riderId: string;
   customerName: string;
-  plans: BillingPlan[];
   equipments: AcquiredEquipment[];
+  onEditEquipment?: (equipment: AcquiredEquipment) => void;
+  onAddEquipment?: () => void;
   onClose: () => void;
   onSaved: (updated: OnboardingReadModel) => void;
 }
@@ -57,8 +93,9 @@ export function StageChargeModal({
   step,
   riderId,
   customerName,
-  plans,
   equipments,
+  onEditEquipment,
+  onAddEquipment,
   onClose,
   onSaved,
 }: StageChargeModalProps) {
@@ -69,8 +106,9 @@ export function StageChargeModal({
       step={step}
       riderId={riderId}
       customerName={customerName}
-      plans={plans}
       equipments={equipments}
+      onEditEquipment={onEditEquipment}
+      onAddEquipment={onAddEquipment}
       onClose={onClose}
       onSaved={onSaved}
     />
@@ -81,50 +119,18 @@ function StageChargeDialog({
   step,
   riderId,
   customerName,
-  plans,
   equipments,
+  onEditEquipment,
+  onAddEquipment,
   onClose,
   onSaved,
 }: Omit<StageChargeModalProps, "step"> & { step: TimelineStepView }) {
-  const matchingPlans = useMemo(
-    () =>
-      plans.filter(
-        (p) =>
-          p.active !== false &&
-          (p.category === step.plan_category ||
-            (step.plan_category === "m2m_data_plan" &&
-              p.category === "general")),
-      ),
-    [plans, step.plan_category],
-  );
-
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    matchingPlans[0]?.id || "",
-  );
-  const [equipmentId, setEquipmentId] = useState("");
-  const [planName, setPlanName] = useState(
-    step.suggested_label || matchingPlans[0]?.name || step.title,
-  );
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>(
-    step.default_cycle || matchingPlans[0]?.billing_cycle || "one_time",
-  );
-  const [amountReais, setAmountReais] = useState(
-    formatCurrencyCents(
-      step.suggested_amount_cents || matchingPlans[0]?.amount_cents || 4990,
-    ),
-  );
-  const [allowInstallments, setAllowInstallments] = useState(
-    step.default_cycle === "yearly",
-  );
-  const [allowedMethods, setAllowedMethods] = useState<PaymentMethod[]>(
-    step.allowed_payment_methods?.length
-      ? normalizeSelectedMethods(step.allowed_payment_methods)
-      : ["pix", "card", "manual"],
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState(() =>
+    equipments.length === 1 ? equipments[0].id : "",
   );
   const [dueDate, setDueDate] = useState(() => addDaysLocalISO(5));
   const [paidAt, setPaidAt] = useState(() => formatLocalDateISO(new Date()));
   const [approveImmediately, setApproveImmediately] = useState(false);
-  const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -136,57 +142,167 @@ function StageChargeDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [saving, onClose]);
 
-  const handlePickPreset = (p: BillingPlan) => {
-    setSelectedPlanId(p.id);
-    setPlanName(p.name);
-    setBillingCycle(p.billing_cycle);
-    setAmountReais(formatCurrencyCents(p.amount_cents));
-    setAllowInstallments(
-      p.billing_cycle === "yearly" ? Boolean(p.allow_installments) : false,
-    );
-    if (p.allowed_payment_methods?.length) {
-      setAllowedMethods(normalizeSelectedMethods(p.allowed_payment_methods));
-    }
-  };
+  const effectiveEquipmentId =
+    equipments.length === 1 ? equipments[0].id : selectedEquipmentId;
 
-  const handlePickEquipment = (eqId: string) => {
-    setEquipmentId(eqId);
-    if (!eqId) {
-      setPlanName(step.suggested_label || step.title);
-      setAmountReais(formatCurrencyCents(step.suggested_amount_cents));
-      return;
-    }
-    const eq = equipments.find((item) => item.id === eqId);
-    if (!eq) return;
-    if (step.key === "tracker_equipment") {
-      setPlanName(`${eq.equipment_plan_name} • ${eq.label}`);
-      setAmountReais(formatCurrencyCents(eq.equipment_amount_cents));
-      setBillingCycle("one_time");
-    } else if (step.key === "installation_labor") {
-      setPlanName(`${eq.installation_plan_name || "Mão de Obra"} • ${eq.label}`);
-      setAmountReais(formatCurrencyCents(eq.installation_amount_cents));
-      setBillingCycle("one_time");
-    } else if (step.key === "m2m_data_plan") {
-      setPlanName(`${eq.data_plan_name} • ${eq.label}`);
-      setAmountReais(formatCurrencyCents(eq.data_plan_amount_cents));
-      setBillingCycle(eq.data_plan_cycle || "monthly");
-      setAllowInstallments(Boolean(eq.allow_installments));
-      if (eq.allowed_payment_methods?.length) {
-        setAllowedMethods(normalizeSelectedMethods(eq.allowed_payment_methods));
+  const chargeSpec = useMemo(() => {
+    const selectedEq = effectiveEquipmentId
+      ? equipments.find((item) => item.id === effectiveEquipmentId)
+      : undefined;
+    const targetEquipments = selectedEq ? [selectedEq] : equipments;
+
+    const lineItems: LineItem[] = [];
+
+    if (targetEquipments.length === 0) {
+      lineItems.push({
+        title: step.suggested_label || step.title,
+        subtitle: "Valor padrão da etapa",
+        amountCents: step.suggested_amount_cents,
+      });
+    } else {
+      for (const eq of targetEquipments) {
+        const eqSub = eq.vehicle_plate
+          ? `${eq.label} • Placa ${eq.vehicle_plate}`
+          : eq.label;
+
+        if (step.key === "tracker_equipment") {
+          lineItems.push({
+            title: eq.equipment_plan_name || eq.tracker_model,
+            subtitle: eqSub,
+            amountCents: eq.equipment_amount_cents,
+          });
+          if (eq.peripherals && eq.peripherals.length > 0) {
+            for (const periph of eq.peripherals) {
+              lineItems.push({
+                title: periph.name || "Periférico adicional",
+                amountCents: periph.amount_cents || 0,
+                isSubItem: true,
+              });
+            }
+          } else if (
+            (eq.peripherals_amount_cents ?? 0) > 0 ||
+            eq.peripherals_description
+          ) {
+            lineItems.push({
+              title: eq.peripherals_description || "Periféricos vinculados",
+              amountCents: eq.peripherals_amount_cents ?? 0,
+              isSubItem: true,
+            });
+          }
+        } else if (step.key === "installation_labor") {
+          lineItems.push({
+            title:
+              eq.installation_plan_name || "Mão de Obra — Instalação Técnica",
+            subtitle: eqSub,
+            amountCents: eq.installation_amount_cents,
+          });
+        } else if (step.key === "m2m_data_plan") {
+          lineItems.push({
+            title: eq.data_plan_name || "Plano de Dados M2M",
+            subtitle: `${eq.label} • ${formatBillingCycleLabel(
+              eq.data_plan_cycle,
+              eq.allow_installments,
+            )}`,
+            amountCents: eq.data_plan_amount_cents,
+          });
+        }
       }
     }
-  };
 
-  const amountCents = parsePriceInputToCents(amountReais);
+    const totalAmountCents = lineItems.reduce(
+      (sum, item) => sum + item.amountCents,
+      0,
+    );
+
+    let invoiceDescription = step.suggested_label || step.title;
+    let planId: string | undefined;
+
+    if (targetEquipments.length === 1) {
+      const eq = targetEquipments[0];
+      const hasPeripherals =
+        getPeripheralsCents(eq) > 0 ||
+        Boolean(eq.peripherals && eq.peripherals.length > 0) ||
+        Boolean(eq.peripherals_description);
+
+      if (step.key === "tracker_equipment") {
+        invoiceDescription = `${eq.equipment_plan_name || eq.tracker_model}${
+          hasPeripherals ? " + Periféricos" : ""
+        } • ${eq.label}`;
+        planId = eq.equipment_plan_id || undefined;
+      } else if (step.key === "installation_labor") {
+        invoiceDescription = `${
+          eq.installation_plan_name || "Mão de Obra — Instalação"
+        } • ${eq.label}`;
+        planId = eq.installation_plan_id || undefined;
+      } else if (step.key === "m2m_data_plan") {
+        invoiceDescription = `${eq.data_plan_name} • ${eq.label}`;
+        planId = eq.data_plan_id || undefined;
+      }
+    } else if (targetEquipments.length > 1) {
+      if (step.key === "tracker_equipment") {
+        invoiceDescription = `Aquisição de ${targetEquipments.length} Rastreadores (Adesão)`;
+      } else if (step.key === "installation_labor") {
+        invoiceDescription = `Mão de Obra de Instalação (${targetEquipments.length} unidades)`;
+      } else if (step.key === "m2m_data_plan") {
+        invoiceDescription = `Planos de Dados M2M (${targetEquipments.length} equipamentos)`;
+      }
+    }
+
+    let billingCycle: BillingCycle = "one_time";
+    let allowInstallments = false;
+    if (step.key === "m2m_data_plan") {
+      if (targetEquipments.length === 1) {
+        const eq = targetEquipments[0];
+        billingCycle = eq.data_plan_cycle || "monthly";
+        allowInstallments =
+          billingCycle === "yearly" && Boolean(eq.allow_installments);
+      } else if (targetEquipments.length > 1) {
+        const allYearly = targetEquipments.every(
+          (e) => e.data_plan_cycle === "yearly",
+        );
+        billingCycle = allYearly ? "yearly" : "monthly";
+        allowInstallments =
+          allYearly &&
+          targetEquipments.every((e) => Boolean(e.allow_installments));
+      } else {
+        billingCycle = step.default_cycle || "monthly";
+        allowInstallments = billingCycle === "yearly";
+      }
+    }
+
+    const eqMethods = normalizeSelectedMethods(
+      targetEquipments.flatMap((eq) => eq.allowed_payment_methods || []),
+    );
+    const stepMethods = step.allowed_payment_methods?.length
+      ? normalizeSelectedMethods(step.allowed_payment_methods)
+      : [];
+    const allowedMethods: PaymentMethod[] =
+      eqMethods.length > 0
+        ? eqMethods
+        : stepMethods.length > 0
+          ? stepMethods
+          : ["pix", "card", "manual"];
+
+    return {
+      targetEquipments,
+      singleEquipment:
+        targetEquipments.length === 1 ? targetEquipments[0] : null,
+      lineItems,
+      totalAmountCents,
+      invoiceDescription,
+      planId,
+      billingCycle,
+      allowInstallments,
+      allowedMethods,
+    };
+  }, [step, equipments, effectiveEquipmentId]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!amountCents || amountCents <= 0) {
-      setError("Informe um valor maior que R$ 0,00.");
-      return;
-    }
-    if (allowedMethods.length === 0) {
-      setError("Selecione pelo menos um meio de pagamento.");
+    if (chargeSpec.totalAmountCents <= 0) {
+      setError(
+        "O valor total desta etapa está R$ 0,00 (Cortesia). Edite o equipamento vinculado ou dispense a etapa.",
+      );
       return;
     }
 
@@ -196,19 +312,23 @@ function StageChargeDialog({
       const res = await billingCommands.createStageCharge({
         riderId,
         stageKey: step.key,
-        equipment_id: equipmentId || undefined,
-        plan_id: selectedPlanId || undefined,
-        plan_name: planName.trim() || step.title,
-        billing_cycle: billingCycle,
-        amount_cents: amountCents,
-        allow_installments: billingCycle === "yearly" && allowInstallments,
-        installments: billingCycle === "yearly" && allowInstallments ? 12 : 1,
-        payment_method: allowedMethods[0],
-        allowed_payment_methods: allowedMethods,
+        equipment_id: chargeSpec.singleEquipment?.id || undefined,
+        plan_id: chargeSpec.planId,
+        plan_name: chargeSpec.invoiceDescription,
+        billing_cycle: chargeSpec.billingCycle,
+        amount_cents: chargeSpec.totalAmountCents,
+        allow_installments:
+          chargeSpec.billingCycle === "yearly" && chargeSpec.allowInstallments,
+        installments:
+          chargeSpec.billingCycle === "yearly" && chargeSpec.allowInstallments
+            ? 12
+            : 1,
+        payment_method: chargeSpec.allowedMethods[0],
+        allowed_payment_methods: chargeSpec.allowedMethods,
         due_date: dueDate,
         approve_immediately: approveImmediately,
         paid_at: approveImmediately ? paidAt : undefined,
-        notes: notes.trim(),
+        notes: "",
       });
       onSaved(res.onboarding);
       onClose();
@@ -286,133 +406,186 @@ function StageChargeDialog({
               </button>
             </div>
 
-            {/* Pre-defined Plans for this Stage */}
-            {matchingPlans.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="flex items-center gap-1.5 font-semibold text-muted-foreground">
-                  <Sparkles className="size-3.5 text-emerald-400" />
-                  Planos pré-definidos desta etapa
-                </label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {matchingPlans.map((p) => {
-                    const active = selectedPlanId === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handlePickPreset(p)}
-                        className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                          active
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border bg-background/60 text-muted-foreground hover:border-border/90 hover:text-foreground"
-                        }`}
-                      >
-                        <span className="line-clamp-1 font-semibold text-foreground">
-                          {p.name}
-                        </span>
-                        <span className="mt-0.5 font-mono text-xs font-bold text-primary">
-                          {formatCurrencyCents(p.amount_cents)} •{" "}
-                          {formatBillingCycleLabel(
-                            p.billing_cycle,
-                            p.allow_installments,
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Equipment Scope Selector (when equipments exist) */}
-            {equipments.length > 0 && (
+            {/* Scope Selector when multiple equipments are linked */}
+            {equipments.length > 1 && (
               <div>
                 <label className="mb-1 block font-semibold text-muted-foreground">
-                  Escopo dos Equipamentos da Adesão
+                  Equipamentos incluídos na cobrança
                 </label>
-                <select
-                  value={equipmentId}
-                  onChange={(e) => handlePickEquipment(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                >
-                  <option value="">
-                    Consolidado ({equipments.length}{" "}
-                    {equipments.length === 1 ? "equipamento" : "equipamentos"} —{" "}
-                    {formatCurrencyCents(step.suggested_amount_cents)})
-                  </option>
-                  {equipments.map((eq) => (
-                    <option key={eq.id} value={eq.id}>
-                      Somente: {eq.label} ({eq.data_plan_name})
-                    </option>
-                  ))}
-                </select>
+                <Combobox
+                  value={selectedEquipmentId}
+                  onChange={setSelectedEquipmentId}
+                  searchPlaceholder="Buscar equipamento..."
+                  options={[
+                    {
+                      value: "",
+                      label: `Consolidado (${equipments.length} equipamentos)`,
+                    },
+                    ...equipments.map((eq) => ({
+                      value: eq.id,
+                      label: `Somente: ${eq.label}${
+                        eq.vehicle_plate ? ` (${eq.vehicle_plate})` : ""
+                      }`,
+                    })),
+                  ]}
+                />
               </div>
             )}
 
-            {/* Description & Value */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-7">
-                <label className="mb-1 block font-semibold text-muted-foreground">
-                  Descrição na Fatura
-                </label>
-                <input
-                  type="text"
-                  value={planName}
-                  onChange={(e) => setPlanName(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                />
+            {/* Empty equipment notice */}
+            {equipments.length === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/60 px-3.5 py-2.5 text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <Info className="size-3.5 shrink-0 text-cyan-400" />
+                  <span>
+                    Nenhum equipamento vinculado. Usando valor padrão da etapa.
+                  </span>
+                </div>
+                {onAddEquipment && (
+                  <button
+                    type="button"
+                    onClick={onAddEquipment}
+                    className="font-semibold text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    Vincular equipamento
+                  </button>
+                )}
               </div>
-              <div className="sm:col-span-5">
-                <label className="mb-1 block font-semibold text-muted-foreground">
-                  Valor (R$)
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={amountReais}
-                  onChange={(e) =>
-                    setAmountReais(formatPriceInputFromDigits(e.target.value))
-                  }
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2.5 font-mono text-sm font-bold text-foreground focus:border-primary focus:outline-none"
-                />
+            )}
+
+            {/* Clean Itemized Review Card */}
+            <div className="overflow-hidden rounded-2xl border border-border/80 bg-background/60">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground">
+                    Discriminação dos itens
+                  </span>
+                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    {formatBillingCycleLabel(
+                      chargeSpec.billingCycle,
+                      chargeSpec.allowInstallments,
+                    )}
+                  </span>
+                </div>
+
+                {chargeSpec.singleEquipment && onEditEquipment && (
+                  <button
+                    type="button"
+                    onClick={() => onEditEquipment(chargeSpec.singleEquipment!)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:bg-emerald-500 cursor-pointer"
+                  >
+                    <Pencil className="size-3" />
+                    Editar
+                  </button>
+                )}
+              </div>
+
+              {/* Invoice Description Summary */}
+              <div className="border-b border-border/40 bg-white/[0.015] px-4 py-2 text-[11px] text-muted-foreground">
+                Descrição na fatura:{" "}
+                <strong className="text-foreground">
+                  {chargeSpec.invoiceDescription}
+                </strong>
+              </div>
+
+              {/* Line Items */}
+              <div className="divide-y divide-border/40 px-4">
+                {chargeSpec.lineItems.map((item, idx) => (
+                  <div
+                    key={`${item.title}-${idx}`}
+                    className={`flex items-start justify-between gap-3 py-2.5 ${
+                      item.isSubItem ? "pl-3" : ""
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className={`truncate ${
+                          item.isSubItem
+                            ? "text-[11px] text-muted-foreground"
+                            : "font-medium text-foreground"
+                        }`}
+                      >
+                        {item.isSubItem ? `+ ${item.title}` : item.title}
+                      </p>
+                      {item.subtitle && (
+                        <p className="truncate text-[11px] text-muted-foreground/80">
+                          {item.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`shrink-0 font-mono font-semibold ${
+                        item.amountCents === 0
+                          ? "text-emerald-400"
+                          : item.isSubItem
+                            ? "text-[11px] text-foreground/85"
+                            : "text-foreground"
+                      }`}
+                    >
+                      {item.amountCents === 0
+                        ? "Cortesia"
+                        : formatCurrencyCents(item.amountCents)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Total Row */}
+              <div className="flex items-center justify-between gap-2 border-t border-border/70 bg-white/[0.025] px-4 py-3">
+                <div>
+                  <span className="font-semibold text-foreground">
+                    Total da cobrança
+                  </span>
+                  {chargeSpec.billingCycle === "yearly" &&
+                    chargeSpec.allowInstallments &&
+                    chargeSpec.totalAmountCents > 0 && (
+                      <p className="text-[10px] text-muted-foreground">
+                        Parcelável em até 12x de{" "}
+                        {formatCurrencyCents(
+                          Math.round(chargeSpec.totalAmountCents / 12),
+                        )}
+                      </p>
+                    )}
+                </div>
+                <span className="font-mono text-sm font-bold text-foreground">
+                  {formatCurrencyCents(chargeSpec.totalAmountCents)}
+                </span>
+              </div>
+
+              {/* Payment Methods Read-Only Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-2.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Meios de pagamento liberados
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {chargeSpec.allowedMethods.map((method) => (
+                    <span
+                      key={method}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground"
+                    >
+                      <PaymentMethodIcon
+                        method={method}
+                        className="size-3 text-emerald-400"
+                      />
+                      {PAYMENT_METHOD_LABELS[method]}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Recurrence */}
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "one_time", label: "Única (Adesão)" },
-                  { id: "monthly", label: "Mensal" },
-                  { id: "yearly", label: "Anual (12x)" },
-                ] as const
-              ).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    setBillingCycle(c.id);
-                    if (c.id === "yearly") setAllowInstallments(true);
-                  }}
-                  className={`rounded-xl border px-3 py-2 font-semibold transition cursor-pointer ${
-                    billingCycle === c.id
-                      ? "border-primary bg-primary/10 text-foreground"
-                      : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Payment Methods */}
-            <PaymentMethodsPicker
-              label="Meios de pagamento liberados para o cliente"
-              selectedMethods={allowedMethods}
-              onChange={setAllowedMethods}
-              billingCycle={billingCycle}
-              allowInstallments={allowInstallments}
-            />
+            {/* Zero-amount notice */}
+            {chargeSpec.totalAmountCents <= 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-200">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-400" />
+                <span>
+                  Esta etapa está configurada como <strong>R$ 0,00 (Cortesia)</strong>{" "}
+                  no equipamento vinculado. Se não houver valor a cobrar, utilize{" "}
+                  <strong>Dispensar etapa</strong> na linha do tempo ou edite o
+                  equipamento.
+                </span>
+              </div>
+            )}
 
             {/* Date */}
             <div className="space-y-1.5">
@@ -455,20 +628,6 @@ function StageChargeDialog({
               )}
             </div>
 
-            {/* Notes */}
-            <div>
-              <label className="mb-1 block font-semibold text-muted-foreground">
-                Observação jurídica / comercial (opcional)
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex: Contrato assinado digitalmente • Cláusula de comodato/compra"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
-              />
-            </div>
-
             {error && (
               <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-rose-300">
                 <AlertCircle className="size-4 shrink-0" />
@@ -479,7 +638,7 @@ function StageChargeDialog({
 
           <div className="flex items-center justify-between gap-2 border-t border-border/70 bg-background/40 px-5 py-3.5 text-xs">
             <span className="font-mono font-bold text-foreground">
-              {amountReais}
+              {formatCurrencyCents(chargeSpec.totalAmountCents)}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -492,7 +651,7 @@ function StageChargeDialog({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || chargeSpec.totalAmountCents <= 0}
                 className={`rounded-xl px-4 py-2 font-semibold text-white transition hover:opacity-90 disabled:opacity-50 cursor-pointer ${
                   approveImmediately ? "bg-emerald-600" : "bg-primary"
                 }`}

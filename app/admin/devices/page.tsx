@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
   AlertCircle,
+  ArrowUpRight,
   Bike,
   Building2,
   CheckCircle2,
@@ -35,7 +37,7 @@ import { DeviceDetailModal } from "@/app/admin/devices/components/device-detail-
 import { DeviceLinkModal } from "@/app/admin/devices/components/device-link-modal";
 import { DeviceMapModal } from "@/app/admin/devices/components/device-map-modal";
 import { DeviceTransferModal } from "@/app/admin/devices/components/device-transfer-modal";
-import { useAdminDevices } from "@/hooks/use-admin-devices";
+import { useAdminDevices, type FilterStatus } from "@/hooks/use-admin-devices";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import type { Device } from "@/lib/types/device";
 
@@ -43,6 +45,27 @@ export default function AdminDevicesPage() {
   const router = useRouter();
   const currentUser = useCurrentUser();
   const { tenant } = useTenant();
+
+  const [initialFilters] = useState<{ search?: string; status?: FilterStatus }>(() => {
+    if (typeof window === "undefined") return {};
+    const sp = new URLSearchParams(window.location.search);
+    const rawStatus = sp.get("status");
+    const validStatuses: FilterStatus[] = [
+      "all",
+      "active",
+      "inactive",
+      "unlinked",
+      "broker",
+      "pending_transfer",
+    ];
+    const status = validStatuses.includes(rawStatus as FilterStatus)
+      ? (rawStatus as FilterStatus)
+      : undefined;
+    return {
+      search: sp.get("search") || undefined,
+      status,
+    };
+  });
 
   const {
     devices,
@@ -59,7 +82,7 @@ export default function AdminDevicesPage() {
     setAutoRefresh,
     lastUpdated,
     refetch,
-  } = useAdminDevices(30);
+  } = useAdminDevices(30, initialFilters);
 
   const [selectedDeviceForDetail, setSelectedDeviceForDetail] =
     useState<Device | null>(null);
@@ -539,14 +562,19 @@ export default function AdminDevicesPage() {
                         {/* Inline Plate Only */}
                         <td className="px-3 py-3.5 whitespace-nowrap">
                           {moto ? (
-                            <div className="inline-flex items-center overflow-hidden rounded-md border border-blue-500/60 bg-neutral-950 text-[11px] font-extrabold">
+                            <Link
+                              href={`/admin/vehicles?search=${encodeURIComponent(moto.license_plate)}`}
+                              onClick={(e) => e.stopPropagation()}
+                              title="Ver veículo em Veículos & Frota"
+                              className="group/link inline-flex items-center overflow-hidden rounded-md border border-blue-500/60 bg-neutral-950 text-[11px] font-extrabold transition-colors hover:border-primary/70"
+                            >
                               <span className="bg-blue-600 px-1.5 py-0.5 text-[8px] font-black text-white uppercase">
                                 BR
                               </span>
-                              <span className="px-2 py-0.5 tracking-wider text-foreground font-mono">
+                              <span className="px-2 py-0.5 tracking-wider text-foreground font-mono group-hover/link:text-primary transition-colors">
                                 {moto.license_plate}
                               </span>
-                            </div>
+                            </Link>
                           ) : (
                             <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-400 border border-amber-500/20">
                               Estoque
@@ -558,12 +586,18 @@ export default function AdminDevicesPage() {
                         {isMaster && (
                           <td className="px-3 py-3.5">
                             {device.manager_email ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground/90">
+                              <Link
+                                href={`/admin/managers?search=${encodeURIComponent(device.manager_email)}`}
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Ver gerente (${device.manager_email})`}
+                                className="group/link inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground/90 transition-colors hover:text-primary"
+                              >
                                 <Building2 className="size-3 text-violet-400 shrink-0" />
                                 <span className="truncate max-w-[180px]">
                                   {device.manager_email}
                                 </span>
-                              </span>
+                                <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100 shrink-0" />
+                              </Link>
                             ) : (
                               <span className="text-[11px] text-muted-foreground">
                                 Admin Global

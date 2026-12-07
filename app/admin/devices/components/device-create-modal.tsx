@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { Combobox } from "@/app/components/ui/combobox";
 import { formatVehicleDisplayName } from "@/lib/vehicle-display";
 import type { DeviceModelPreset } from "@/lib/types/device";
 
@@ -512,22 +513,25 @@ export function DeviceCreateModal({
               3. Vincular a um Veículo (Opcional)
             </label>
 
-            <select
+            <Combobox
               value={motorcycleId}
-              onChange={(e) => setMotorcycleId(e.target.value)}
+              onChange={setMotorcycleId}
               disabled={loadingMotos}
-              className="w-full rounded-xl border border-border/80 bg-secondary px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-foreground focus:border-primary focus:outline-none cursor-pointer"
-            >
-              <option value="">
-                — Deixar em Estoque (Sem Veículo Vinculado) —
-              </option>
-              {motorcycles.map((m) => (
-                <option key={m.id} value={m.id}>
-                  [{m.license_plate}] {formatVehicleDisplayName(m)}{" "}
-                  {m.rider?.name ? `• Piloto: ${m.rider.name}` : ""}
-                </option>
-              ))}
-            </select>
+              searchPlaceholder="Buscar veículo ou placa..."
+              triggerClassName="border-border/80 bg-secondary font-bold uppercase tracking-wider"
+              options={[
+                {
+                  value: "",
+                  label: "— Deixar em Estoque (Sem Veículo Vinculado) —",
+                },
+                ...motorcycles.map((m) => ({
+                  value: m.id,
+                  label: `[${m.license_plate}] ${formatVehicleDisplayName(m)}${
+                    m.rider?.name ? ` • Piloto: ${m.rider.name}` : ""
+                  }`,
+                })),
+              ]}
+            />
             <p className="text-[11px] text-muted-foreground">
               Você pode cadastrar o rastreador no estoque agora e vinculá-lo a um veículo posteriormente.
             </p>

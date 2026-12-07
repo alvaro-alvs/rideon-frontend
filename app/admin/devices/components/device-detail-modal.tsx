@@ -1,15 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   ArrowRightLeft,
+  ArrowUpRight,
   Bike,
   Building2,
   CheckCircle2,
   Clock,
   Copy,
   Cpu,
+  CreditCard,
   Eye,
   History,
   Link2,
@@ -189,9 +192,21 @@ export function DeviceDetailModal({
                 <Building2 className="size-4 text-violet-400" />
                 Gerente responsável
               </span>
-              <span className="font-medium text-foreground">
-                {device.manager_email || "Exclusivo Admin (Sem gerente)"}
-              </span>
+              {device.manager_email ? (
+                <Link
+                  href={`/admin/managers?search=${encodeURIComponent(device.manager_email)}`}
+                  onClick={onClose}
+                  title={`Ver gerente (${device.manager_email})`}
+                  className="group/link inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
+                >
+                  <span>{device.manager_email}</span>
+                  <ArrowUpRight className="size-3 opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                </Link>
+              ) : (
+                <span className="font-medium text-foreground">
+                  Exclusivo Admin (Sem gerente)
+                </span>
+              )}
             </div>
           )}
 
@@ -204,14 +219,19 @@ export function DeviceDetailModal({
               </h3>
 
               {moto && (
-                <div className="inline-flex items-center overflow-hidden rounded-md border border-blue-500/60 bg-neutral-950 text-xs font-extrabold">
+                <Link
+                  href={`/admin/vehicles?search=${encodeURIComponent(moto.license_plate)}`}
+                  onClick={onClose}
+                  title="Ver veículo em Veículos & Frota"
+                  className="group/link inline-flex items-center overflow-hidden rounded-md border border-blue-500/60 bg-neutral-950 text-xs font-extrabold transition-colors hover:border-primary/70"
+                >
                   <span className="bg-blue-600 px-1.5 py-0.5 text-[9px] font-black text-white uppercase">
                     BR
                   </span>
-                  <span className="px-2 py-0.5 tracking-wider text-foreground font-mono">
+                  <span className="px-2 py-0.5 tracking-wider text-foreground font-mono group-hover/link:text-primary transition-colors">
                     {moto.license_plate}
                   </span>
-                </div>
+                </Link>
               )}
             </div>
 
@@ -248,9 +268,27 @@ export function DeviceDetailModal({
 
                 {moto.rider && (
                   <div className="rounded-lg border border-border/50 bg-card/60 px-3 py-2.5 space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <User className="size-3.5 text-emerald-400" />
-                      <span>{moto.rider.name}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Link
+                        href={`/admin/customers?search=${encodeURIComponent(moto.rider.email || moto.rider.name)}`}
+                        onClick={onClose}
+                        title="Ver cliente em Clientes"
+                        className="group/link inline-flex items-center gap-1.5 text-xs font-semibold text-foreground transition-colors hover:text-primary"
+                      >
+                        <User className="size-3.5 text-emerald-400" />
+                        <span>{moto.rider.name}</span>
+                        <ArrowUpRight className="size-3 text-muted-foreground opacity-50 transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:opacity-100" />
+                      </Link>
+                      <Link
+                        href={`/admin/financial?tab=customers&search=${encodeURIComponent(moto.rider.email || moto.rider.name)}${moto.rider.id ? `&rider_id=${encodeURIComponent(moto.rider.id)}&open=charges` : ""}`}
+                        onClick={onClose}
+                        title={`Ver cobranças de ${moto.rider.name}`}
+                        className="group/qlink inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                      >
+                        <CreditCard className="size-2.5 text-muted-foreground/80 group-hover/qlink:text-primary transition-colors" />
+                        <span>Cobranças</span>
+                        <ArrowUpRight className="size-2.5 opacity-50 transition-transform group-hover/qlink:translate-x-0.5 group-hover/qlink:-translate-y-0.5 group-hover/qlink:opacity-100" />
+                      </Link>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                       {moto.rider.phone && (

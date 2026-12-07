@@ -11,6 +11,7 @@ import {
   Lock,
   PartyPopper,
   Plus,
+  Receipt,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -22,10 +23,12 @@ import {
   formatBillingCycleLabel,
   formatCurrencyCents,
   PAYMENT_METHOD_LABELS,
+  PLAN_CATEGORY_SHORT_LABELS,
 } from "@/lib/financial-format";
 import type {
   AdhesionStageKey,
   OnboardingReadModel,
+  PlanCategory,
   StageChargeView,
   TimelineStepView,
 } from "@/lib/types/financial";
@@ -65,6 +68,7 @@ interface AdhesionTimelineProps {
   busyAction: string | null;
   onCreateCharge: (step: TimelineStepView) => void;
   onApproveStage: (step: TimelineStepView, charge?: StageChargeView) => void;
+  onApproveUnifiedCharge?: (charge: StageChargeView) => void;
   onToggleWaiver: (step: TimelineStepView, waived: boolean) => void;
   onDeleteCharge: (invoiceId: string) => void;
 }
@@ -74,6 +78,7 @@ export function AdhesionTimeline({
   busyAction,
   onCreateCharge,
   onApproveStage,
+  onApproveUnifiedCharge,
   onToggleWaiver,
   onDeleteCharge,
 }: AdhesionTimelineProps) {
@@ -149,6 +154,150 @@ export function AdhesionTimeline({
           <div className="font-mono text-sm font-bold text-emerald-300">
             {formatCurrencyCents(onboarding.paid_total_cents)}
           </div>
+        </div>
+      )}
+
+      {/* Unified Adhesion Charge Cards */}
+      {(onboarding.unified_charges?.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          {onboarding.unified_charges!.map((ch) => {
+            const chPaid = ch.status === "paid" || Boolean(ch.paid_at);
+            const chOverdue = !chPaid && ch.status === "overdue";
+            const isDeleting = confirmDeleteId === ch.invoice_id;
+            const covered = ch.covered_stages ?? [];
+
+            return (
+              <div
+                key={ch.invoice_id}
+                className={`rounded-2xl border p-4 transition-colors ${
+                  chPaid
+                    ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                    : chOverdue
+                      ? "border-rose-500/30 bg-rose-500/[0.05]"
+                      : "border-primary/25 bg-primary/[0.06]"
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                        <Receipt className="size-3" />
+                        Cobrança Unificada
+                      </span>
+                      {chPaid ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          <CheckCircle2 className="size-2.5" />
+                          Pago
+                        </span>
+                      ) : chOverdue ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+                          <AlertCircle className="size-2.5" />
+                          Vencida
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                          <Clock className="size-2.5" />
+                          Aguardando pgto
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-sm font-bold text-foreground">
+                        {ch.plan_name}
+                      </span>
+                      <span className="font-mono text-sm font-bold text-foreground">
+                        {formatCurrencyCents(ch.amount_cents)}
+                      </span>
+                    </div>
+
+                    {covered.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {covered.map((stageKey) => {
+                          const label =
+                            PLAN_CATEGORY_SHORT_LABELS[
+                              stageKey as PlanCategory
+                            ] ?? stageKey;
+                          const part = ch.stage_breakdown?.[stageKey];
+                          return (
+                            <span
+                              key={stageKey}
+                              className="inline-flex items-center gap-1 rounded-lg bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                            >
+                              <span>{label}</span>
+                              {typeof part === "number" && (
+                                <strong className="font-mono text-foreground">
+                                  {part === 0
+                                    ? "Cortesia"
+                                    : formatCurrencyCents(part)}
+                                </strong>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="text-[11px] text-muted-foreground">
+                      {formatBillingCycleLabel(
+                        ch.billing_cycle,
+                        ch.allow_installments,
+                      )}{" "}
+                      •{" "}
+                      {chPaid
+                        ? `Pago em ${formatShortDate(ch.paid_at || ch.due_date)} (${PAYMENT_METHOD_LABELS[ch.payment_method] || ch.payment_method})`
+                        : `Vence em ${formatShortDate(ch.due_date)}`}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {!chPaid && onApproveUnifiedCharge && (
+                      <button
+                        type="button"
+                        onClick={() => onApproveUnifiedCharge(ch)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-500 cursor-pointer"
+                      >
+                        <CheckCircle2 className="size-3" />
+                        Aprovar
+                      </button>
+                    )}
+
+                    {isDeleting ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyAction === `del:${ch.invoice_id}`}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            onDeleteCharge(ch.invoice_id);
+                          }}
+                          className="rounded-lg bg-rose-500/20 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                        >
+                          Excluir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg bg-white/[0.06] px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Não
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        title="Excluir cobrança unificada"
+                        onClick={() => setConfirmDeleteId(ch.invoice_id)}
+                        className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -301,6 +450,52 @@ export function AdhesionTimeline({
                         const chPaid =
                           ch.status === "paid" || Boolean(ch.paid_at);
                         const isDeleting = confirmDeleteId === ch.invoice_id;
+
+                        if (ch.is_unified) {
+                          return (
+                            <div
+                              key={ch.invoice_id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background/40 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+                                  <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                    Incluso na cobrança unificada
+                                  </span>
+                                  <span className="font-mono font-semibold text-foreground">
+                                    {(ch.stage_amount_cents ?? 0) === 0
+                                      ? "Cortesia"
+                                      : formatCurrencyCents(
+                                          ch.stage_amount_cents ?? 0,
+                                        )}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                  Total da fatura:{" "}
+                                  <span className="font-mono">
+                                    {formatCurrencyCents(ch.amount_cents)}
+                                  </span>{" "}
+                                  •{" "}
+                                  {chPaid
+                                    ? `Pago em ${formatShortDate(ch.paid_at || ch.due_date)}`
+                                    : `Vence em ${formatShortDate(ch.due_date)}`}
+                                </div>
+                              </div>
+
+                              {chPaid ? (
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">
+                                  <CheckCircle2 className="size-3" />
+                                  Pago
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300">
+                                  <Clock className="size-3" />
+                                  Aguardando pgto
+                                </span>
+                              )}
+                            </div>
+                          );
+                        }
 
                         return (
                           <div

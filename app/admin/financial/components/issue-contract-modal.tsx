@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 
+import { Combobox } from "@/app/components/ui/combobox";
 import { contractAdminApi } from "@/hooks/use-contracts";
 import type {
   ContractEnvelope,
@@ -293,15 +294,16 @@ function IssueContractDialog({
                 <label className="mb-1 block font-semibold text-muted-foreground">
                   Validade do Link
                 </label>
-                <select
-                  value={expiresInDays}
-                  onChange={(e) => setExpiresInDays(Number(e.target.value))}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                >
-                  <option value={7}>7 dias</option>
-                  <option value={15}>15 dias (Padrão)</option>
-                  <option value={30}>30 dias</option>
-                </select>
+                <Combobox
+                  value={String(expiresInDays)}
+                  onChange={(val) => setExpiresInDays(Number(val))}
+                  searchable={false}
+                  options={[
+                    { value: "7", label: "7 dias" },
+                    { value: "15", label: "15 dias (Padrão)" },
+                    { value: "30", label: "30 dias" },
+                  ]}
+                />
               </div>
             </div>
 

@@ -377,6 +377,32 @@ export default function PublicContractVerifierPage({
                       SHA-256 PDF Assinado: {result.integrity.signed_pdf_sha256}
                     </div>
                   )}
+                  {result.acceptance_summary && (
+                    <div className="mt-2 space-y-1 rounded-xl bg-white/[0.03] p-2.5 text-[11px]">
+                      <div className="font-semibold text-foreground">
+                        Evidências do Aceite Eletrônico (LGPD)
+                      </div>
+                      <div>
+                        Confirmação:{" "}
+                        <strong className="text-foreground">
+                          E-mail ({result.acceptance_summary.otp_destination_masked})
+                        </strong>
+                      </div>
+                      <div>
+                        Método:{" "}
+                        <strong className="text-foreground">
+                          {result.acceptance_summary.auth_method ===
+                          "jwt_plus_otp_plus_tax_id"
+                            ? "Sessão Autenticada + Código OTP + CPF/CNPJ"
+                            : "Link Seguro + Código OTP + CPF/CNPJ"}
+                        </strong>
+                      </div>
+                      <div className="font-mono text-[10px] break-all text-muted-foreground">
+                        SHA-256 Evidência:{" "}
+                        {result.acceptance_summary.evidence_digest_sha256}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

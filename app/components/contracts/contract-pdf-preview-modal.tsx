@@ -146,6 +146,8 @@ interface ContractPdfPreviewModalProps {
   title: string;
   contractNumber?: string;
   isSigned?: boolean;
+  verificationCode?: string;
+  sha256?: string;
 }
 
 export function ContractPdfPreviewModal({
@@ -155,6 +157,8 @@ export function ContractPdfPreviewModal({
   title,
   contractNumber,
   isSigned = false,
+  verificationCode,
+  sha256,
 }: ContractPdfPreviewModalProps) {
   const { inlineUrl, downloadUrl } = useMemo(
     () => buildPdfUrls(pdfUrl),
@@ -214,6 +218,12 @@ export function ContractPdfPreviewModal({
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Confira o layout, cláusulas e valores antes de fazer o download.
+                {(verificationCode || sha256) && (
+                  <span className="ml-2 font-mono text-[10px] text-muted-foreground/80">
+                    {verificationCode ? `• Cód. ${verificationCode}` : ""}
+                    {sha256 ? ` • SHA-256 ${sha256.slice(0, 12)}…` : ""}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -222,7 +232,7 @@ export function ContractPdfPreviewModal({
             <a
               href={inlineUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.07] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-white/[0.13]"
             >
               <ExternalLink className="size-3.5" />
@@ -231,7 +241,7 @@ export function ContractPdfPreviewModal({
             <a
               href={downloadUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white transition ${
                 isSigned
                   ? "bg-emerald-600 hover:bg-emerald-500"

@@ -14,6 +14,7 @@ const CONTRACT_SECURITY_HEADERS: Record<string, string> = {
   Pragma: "no-cache",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
   "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
 };
 
 const CONTRACT_PDF_FRAME_HEADERS: Record<string, string> = {

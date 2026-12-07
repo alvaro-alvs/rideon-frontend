@@ -76,11 +76,17 @@ export type AcceptanceEvidence = {
   signer_user_agent: string;
   accept_language?: string;
   geo_hint?: string;
+  client_timezone?: string;
   otp_channel: string;
   otp_destination_masked: string;
   otp_verified_at_utc: string;
   auth_method: string;
   consent_declaration: string;
+  consent_version?: string;
+  document_version?: number;
+  accepted_body_sha256?: string;
+  signer_name_snapshot?: string;
+  signer_tax_id_masked?: string;
   evidence_digest_sha256: string;
 };
 
@@ -181,12 +187,20 @@ export type TenantSigningCertificate = {
   updated_at: string;
 };
 
+export type OTPChannelOption = {
+  channel: "email" | string;
+  label: string;
+  destination_masked: string;
+};
+
 export type CustomerContractPreview = {
   contract: ContractEnvelope;
   effective_status: ContractStatus;
   requires_tax_id: boolean;
   has_prefilled_tax_id?: boolean;
-  requires_address: boolean;
+  requires_address?: boolean;
+  available_otp_channels?: OTPChannelOption[];
+  otp_cooldown_seconds?: number;
   access_restricted?: boolean;
   can_download_pdf?: boolean;
   verification_url: string;
@@ -196,6 +210,8 @@ export type RequestOTPResult = {
   channel: string;
   destination_masked: string;
   expires_at: string;
+  cooldown_seconds?: number;
+  delivery_mode?: string;
   dev_otp_preview?: string;
 };
 
@@ -208,6 +224,17 @@ export type PAdESVerificationSummary = {
   byte_range_digest_match: boolean;
   signature_valid: boolean;
   reason?: string;
+};
+
+export type PublicAcceptanceEvidenceSummary = {
+  accepted_at_utc: string;
+  otp_channel: string;
+  otp_destination_masked: string;
+  auth_method: string;
+  document_version?: number;
+  accepted_body_sha256?: string;
+  evidence_digest_sha256: string;
+  client_timezone?: string;
 };
 
 export type PublicVerificationResponse = {
@@ -229,5 +256,6 @@ export type PublicVerificationResponse = {
   integrity: DocumentIntegrity;
   audit_chain: AuditChainVerificationResult;
   pades_signature?: PAdESVerificationSummary;
+  acceptance_summary?: PublicAcceptanceEvidenceSummary;
   legal_basis: string;
 };

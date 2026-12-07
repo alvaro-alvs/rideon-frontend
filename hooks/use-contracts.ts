@@ -4,7 +4,6 @@ import type {
   ContractEnvelope,
   ContractTemplate,
   CustomerContractPreview,
-  FiscalAddressSnapshot,
   FiscalModality,
   PublicVerificationResponse,
   RequestOTPResult,
@@ -142,7 +141,7 @@ export const contractPublicApi = {
 
   async requestOtp(
     token: string,
-    channel: "email" | "sms_whatsapp" = "email",
+    channel: "email" = "email",
   ): Promise<RequestOTPResult> {
     const res = await fetch(
       `/api/public/contracts/access/${encodeURIComponent(token)}/otp`,
@@ -161,8 +160,9 @@ export const contractPublicApi = {
       otp_code: string;
       signer_name?: string;
       signer_tax_id: string;
-      address?: FiscalAddressSnapshot;
       accepted_terms: boolean;
+      client_timezone?: string;
+      geo_hint?: string;
     },
   ): Promise<{ contract: ContractEnvelope; download_receipt?: string }> {
     const res = await fetch(

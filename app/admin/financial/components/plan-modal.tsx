@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { PaymentMethodsPicker } from "@/app/admin/financial/components/payment-methods-picker";
+import { Combobox } from "@/app/components/ui/combobox";
 import {
   formatCurrencyCents,
   formatPriceInputFromDigits,
@@ -337,20 +338,22 @@ function PlanModalDialog({
                   )}
                   Visibilidade do Template (Master Admin)
                 </label>
-                <select
+                <Combobox
                   value={tenantId}
-                  onChange={(e) => setTenantId(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                >
-                  <option value="">
-                    Global — disponível para toda a plataforma (todos os gerentes)
-                  </option>
-                  {tenants.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Organização: {t.trade_name || t.legal_name} ({t.slug})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTenantId}
+                  searchPlaceholder="Buscar organização..."
+                  options={[
+                    {
+                      value: "",
+                      label:
+                        "Global — disponível para toda a plataforma (todos os gerentes)",
+                    },
+                    ...tenants.map((t) => ({
+                      value: t.id,
+                      label: `Organização: ${t.trade_name || t.legal_name} (${t.slug})`,
+                    })),
+                  ]}
+                />
               </div>
             )}
 

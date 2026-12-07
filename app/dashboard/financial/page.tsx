@@ -10,7 +10,6 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
-  QrCode,
   Receipt,
   RefreshCw,
   ShieldCheck,
@@ -23,7 +22,9 @@ import {
   type CardCheckoutPayload,
 } from "@/app/dashboard/financial/components/credit-card-3d-form";
 import { CustomerContractsStrip } from "@/app/dashboard/financial/components/customer-contracts-strip";
+import { PixIcon } from "@/app/dashboard/financial/components/pix-icon";
 import type {
+  AdhesionStageKey,
   CustomerCurrentBillingResponse,
   InvoiceItem,
   InvoiceStatus,
@@ -42,6 +43,12 @@ type CheckoutResponse = {
   pix_copy_paste?: string;
   Paid?: boolean;
   paid?: boolean;
+};
+
+const CUSTOMER_ITEM_LABELS: Partial<Record<AdhesionStageKey | "general", string>> = {
+  tracker_equipment: "Rastreador",
+  installation_labor: "Instalação",
+  m2m_data_plan: "Plano de Dados M2M",
 };
 
 function formatCurrencyCents(cents?: number) {
@@ -116,10 +123,51 @@ function normalizeQrDataUrl(raw?: string) {
   return raw.startsWith("data:") ? raw : `data:image/png;base64,${raw}`;
 }
 
+function extractCustomerItemNames(inv?: InvoiceItem): string[] {
+  if (!inv) return [];
+  const keys: AdhesionStageKey[] = [];
+  if (inv.covered_stages?.length) {
+    keys.push(...inv.covered_stages);
+  } else if (inv.stage_breakdown && Object.keys(inv.stage_breakdown).length > 0) {
+    keys.push(...(Object.keys(inv.stage_breakdown) as AdhesionStageKey[]));
+  } else if (
+    inv.stage_key === "tracker_equipment" ||
+    inv.stage_key === "installation_labor" ||
+    inv.stage_key === "m2m_data_plan"
+  ) {
+    keys.push(inv.stage_key);
+  }
+
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const k of keys) {
+    const label = CUSTOMER_ITEM_LABELS[k];
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
+function isPostAdhesionThreeMonthsWindow(
+  adhesionPaidAt?: string,
+  nextInvoiceDate?: string,
+): boolean {
+  if (!adhesionPaidAt || !nextInvoiceDate) return false;
+  const paid = new Date(adhesionPaidAt);
+  const next = new Date(nextInvoiceDate);
+  if (Number.isNaN(paid.getTime()) || Number.isNaN(next.getTime())) return false;
+  const expected = new Date(paid.getTime());
+  expected.setUTCMonth(expected.getUTCMonth() + 3);
+  const diffDays = Math.abs(next.getTime() - expected.getTime()) / 86_400_000;
+  return diffDays <= 3;
+}
+
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   if (status === "paid") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
         <CheckCircle2 className="size-3" />
         Paga
       </span>
@@ -127,7 +175,7 @@ function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   }
   if (status === "overdue") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-rose-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-rose-400">
         <AlertCircle className="size-3" />
         Vencida
       </span>
@@ -135,13 +183,13 @@ function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   }
   if (status === "cancelled") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
         Cancelada
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-400">
+    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-400">
       <Clock className="size-3" />
       Em aberto
     </span>
@@ -276,6 +324,11 @@ export default function CustomerFinancialPage() {
   const activePaidAt = activeInvoice?.paid_at ?? billing?.last_paid_at;
   const activeCardBrand = activeInvoice?.card_brand ?? billing?.card_brand;
   const activeCardLast4 = activeInvoice?.card_last4 ?? billing?.card_last4;
+
+  const includedItemNames = useMemo(
+    () => extractCustomerItemNames(activeInvoice),
+    [activeInvoice],
+  );
 
   const localPix = pixByInvoice[invoiceKey];
   const activePixQr = localPix?.qrCode || (!isPaid ? activeInvoice?.pix_qr_code : "") || "";
@@ -489,51 +542,49 @@ export default function CustomerFinancialPage() {
     historyList.length === 0 &&
     activeAmountCents <= 0;
 
+  // Next invoice is strictly hidden unless adhesion has been paid
+  const showNextInvoice = Boolean(billing?.adhesion_paid && billing?.next_invoice_date);
+  const nextInvoiceCaption = useMemo(() => {
+    if (!showNextInvoice || !billing) return "";
+    if (isPostAdhesionThreeMonthsWindow(billing.adhesion_paid_at, billing.next_invoice_date)) {
+      return "Prevista 3 meses após a adesão";
+    }
+    return "Renovação recorrente";
+  }, [showNextInvoice, billing]);
+
   return (
     <DashboardShell>
       <div className="w-full space-y-5">
-        {/* Page Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/70 bg-card px-5 py-4 sm:px-6 sm:py-5">
-          <div className="flex items-center gap-3.5">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
-              <CreditCard className="size-5" />
-            </div>
-            <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Financeiro
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Gerencie sua assinatura, acompanhe vencimentos e pague via PIX ou Cartão.
-              </p>
-            </div>
+        {/* Clean unboxed page header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 px-1">
+          <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Financeiro
+            </h1>
+            <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+              Assinatura, cobranças e contrato.
+            </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {billing && !noBillingConfigured && (
-              <InvoiceStatusBadge status={activeStatus} />
-            )}
-            <button
-              type="button"
-              onClick={() => loadBilling(true)}
-              disabled={refreshing}
-              className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-secondary/70 px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              Atualizar
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => loadBilling(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            Atualizar
+          </button>
         </div>
 
-        <CustomerContractsStrip />
-
         {error && (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+          <div className="rounded-xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {error}
           </div>
         )}
 
         {paymentConfirmed && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
             <span className="flex items-center gap-2 font-semibold">
               <CheckCircle2 className="size-4" />
               Pagamento confirmado! Sua fatura foi atualizada.
@@ -549,130 +600,87 @@ export default function CustomerFinancialPage() {
         )}
 
         {loading ? (
-          <div className="rounded-2xl border border-border/70 bg-card p-12 text-center text-sm text-muted-foreground">
-            Carregando dados financeiros...
-          </div>
-        ) : noBillingConfigured ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-border/70 bg-card px-6 py-14 text-center">
-            <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border border-border bg-secondary/60 text-muted-foreground">
-              <Receipt className="size-6" />
+          <section className="rounded-2xl border border-border/60 bg-card p-6 sm:p-8">
+            <div className="py-12 text-center text-sm text-muted-foreground">
+              Carregando dados financeiros...
             </div>
-            <h2 className="font-display text-lg font-bold text-foreground">
-              Nenhuma cobrança ativa
-            </h2>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              Quando um plano ou fatura for lançado para sua conta, o resumo e as opções de
-              pagamento aparecerão aqui.
-            </p>
-          </div>
-        ) : billing ? (
-          <>
-            {/* Multiple Open Invoices Selector */}
-            {openInvoices.length > 1 && (
-              <div className="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Selecione a fatura para pagar
-                  </span>
-                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                    {openInvoices.length} faturas em aberto
-                  </span>
+          </section>
+        ) : noBillingConfigured ? (
+          <section className="rounded-2xl border border-border/60 bg-card p-6 sm:p-8">
+            <div className="space-y-8">
+              <div className="flex flex-col items-center justify-center py-6 text-center">
+                <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-white/[0.05] text-muted-foreground">
+                  <Receipt className="size-5" />
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {openInvoices.map((inv) => {
-                    const effStatus = getEffectiveInvoiceStatus(inv);
-                    const isSelected = activeInvoice?.id === inv.id;
-                    return (
-                      <button
-                        key={inv.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedInvoiceId(inv.id);
-                          setCheckoutError("");
-                        }}
-                        className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-left transition cursor-pointer ${
-                          isSelected
-                            ? "border-primary bg-primary/10 shadow-sm"
-                            : "border-border/70 bg-background/50 hover:border-border hover:bg-background/80"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold text-foreground">
-                            {inv.plan_name}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">
-                            Venc. {formatDate(inv.due_date)}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-                            {formatCurrencyCents(inv.amount_cents)}
-                          </span>
-                          <InvoiceStatusBadge status={effStatus} />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  Nenhuma cobrança ativa
+                </h2>
+                <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                  Quando um plano ou fatura for lançado para sua conta, o resumo e as opções de
+                  pagamento aparecerão aqui.
+                </p>
               </div>
-            )}
 
-            {/* Main 2-Column Layout */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-              {/* Left Column: Current Invoice & Payment */}
-              <div
-                className={`lg:col-span-7 rounded-2xl border bg-card p-5 sm:p-6 space-y-5 ${
-                  isPaid
-                    ? "border-emerald-500/25"
-                    : isOverdueUnpaid
-                      ? "border-rose-500/30"
-                      : "border-border/70"
-                }`}
-              >
-                {/* Plan Header */}
+              <div className="border-t border-white/[0.06] pt-6">
+                <CustomerContractsStrip />
+              </div>
+            </div>
+          </section>
+        ) : billing ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            {/* Left Column: Single Unified Financial Card */}
+            <section
+              className={`lg:col-span-7 rounded-2xl border bg-card p-6 sm:p-8 space-y-7 ${
+                isOverdueUnpaid ? "border-rose-500/30" : "border-border/60"
+              }`}
+            >
+              {/* Section A: Header, Total Value & Included Item Names (no unit prices) */}
+              <div className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {openInvoices.length > 1 ? "Fatura Selecionada" : "Fatura Atual"} • {cycleLabel}
+                      {openInvoices.length > 1 ? "Fatura selecionada" : "Fatura atual"} •{" "}
+                      {cycleLabel}
                     </span>
-                    <h2 className="mt-0.5 font-display text-xl font-bold text-foreground sm:text-2xl">
+                    <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
                       {activePlanName}
                     </h2>
                   </div>
                   <InvoiceStatusBadge status={activeStatus} />
                 </div>
 
-                {/* Hero Amount Box */}
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/60 bg-background/50 p-4 sm:p-5">
+                <div className="flex flex-wrap items-end justify-between gap-4 pt-1">
                   <div>
                     <span className="text-xs font-medium text-muted-foreground">
-                      {showMonthlyInstallment ? "Valor mensal (12x)" : "Valor da fatura"}
+                      {showMonthlyInstallment ? "Valor mensal (12x)" : "Valor total"}
                     </span>
                     {showMonthlyInstallment ? (
                       <>
-                        <p className="mt-1 font-display text-3xl font-bold tabular-nums text-foreground sm:text-4xl">
+                        <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums text-foreground sm:text-4xl">
                           {formatCurrencyCents(monthlyCents)}
-                          <span className="font-sans text-sm font-medium text-muted-foreground">/mês</span>
+                          <span className="font-sans text-sm font-medium text-muted-foreground">
+                            /mês
+                          </span>
                         </p>
                         <span className="mt-0.5 block text-xs text-muted-foreground">
                           Total anual: {formatCurrencyCents(activeAmountCents)}
                         </span>
                       </>
                     ) : (
-                      <p className="mt-1 font-display text-3xl font-bold tabular-nums text-foreground sm:text-4xl">
+                      <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums text-foreground sm:text-4xl">
                         {formatCurrencyCents(activeAmountCents)}
                       </p>
                     )}
                   </div>
 
                   {!isPaid && canInstallment12x && (
-                    <div className="inline-flex rounded-xl border border-border/70 bg-card p-1 text-xs">
+                    <div className="inline-flex rounded-lg bg-white/[0.04] p-1 text-xs">
                       <button
                         type="button"
                         onClick={() => setUseInstallments(true)}
-                        className={`rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${
+                        className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
                           useInstallments
-                            ? "bg-primary text-primary-foreground shadow-sm"
+                            ? "bg-primary text-primary-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
@@ -681,9 +689,9 @@ export default function CustomerFinancialPage() {
                       <button
                         type="button"
                         onClick={() => setUseInstallments(false)}
-                        className={`rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${
+                        className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
                           !useInstallments
-                            ? "bg-primary text-primary-foreground shadow-sm"
+                            ? "bg-primary text-primary-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
@@ -693,90 +701,125 @@ export default function CustomerFinancialPage() {
                   )}
                 </div>
 
-                {/* Metadata Tiles */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      {isPaid
-                        ? "Vencimento"
-                        : isCard && !isOneTime
-                          ? "Próximo Vencimento"
-                          : "Vencimento"}
-                    </span>
-                    <p className="mt-1.5 flex items-center gap-2 font-display text-base font-bold text-foreground">
-                      <Calendar className="size-4 text-primary" />
-                      {formatDate(activeDueDate)}
-                    </p>
-                    {dueHint && (
+                {includedItemNames.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-xs text-muted-foreground">Itens incluídos:</span>
+                    {includedItemNames.map((itemName) => (
                       <span
-                        className={`mt-1 block text-[11px] font-medium ${
-                          dueHint.tone === "emerald"
-                            ? "text-emerald-400"
-                            : dueHint.tone === "rose"
-                              ? "text-rose-400"
-                              : dueHint.tone === "amber"
-                                ? "text-amber-400"
-                                : "text-muted-foreground"
-                        }`}
+                        key={itemName}
+                        className="rounded-md bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-foreground/90"
                       >
-                        {dueHint.text}
+                        {itemName}
                       </span>
-                    )}
+                    ))}
                   </div>
+                )}
+              </div>
 
-                  <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      Forma de Pagamento
+              {/* Section B: Flat Metadata Row (no inner cards; Next Invoice only when adhesion is paid) */}
+              <div
+                className={`grid grid-cols-2 gap-x-6 gap-y-4 pt-2 ${
+                  showNextInvoice ? "sm:grid-cols-4" : "sm:grid-cols-3"
+                }`}
+              >
+                <div>
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {isPaid
+                      ? "Vencimento"
+                      : isCard && !isOneTime
+                        ? "Próximo vencimento"
+                        : "Vencimento"}
+                  </span>
+                  <p className="mt-1 flex items-center gap-1.5 font-display text-sm font-bold text-foreground sm:text-base">
+                    <Calendar className="size-3.5 text-muted-foreground" />
+                    {formatDate(activeDueDate)}
+                  </p>
+                  {dueHint && (
+                    <span
+                      className={`mt-0.5 block text-[11px] font-medium ${
+                        dueHint.tone === "emerald"
+                          ? "text-emerald-400"
+                          : dueHint.tone === "rose"
+                            ? "text-rose-400"
+                            : dueHint.tone === "amber"
+                              ? "text-amber-400"
+                              : "text-muted-foreground"
+                      }`}
+                    >
+                      {dueHint.text}
                     </span>
-                    <p className="mt-1.5 text-sm font-semibold text-foreground">
-                      {isCard
-                        ? `Cartão${activeCardBrand ? ` (${activeCardBrand})` : ""}${
-                            activeCardLast4 ? ` •••• ${activeCardLast4}` : ""
-                          }`
-                        : activePaymentMethod === "pix"
-                          ? "PIX"
-                          : "Acerto Manual"}
-                    </p>
-                    <span className="mt-1 block text-[11px] text-muted-foreground">
-                      {activeGateway === "manual" || activePaymentMethod === "manual"
-                        ? "Acerto direto com o gestor"
-                        : "Pagamento digital seguro"}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      {activePaidAt ? "Último Pagamento" : "Situação"}
-                    </span>
-                    <p className="mt-1.5 text-sm font-semibold text-foreground">
-                      {activePaidAt
-                        ? formatDate(activePaidAt)
-                        : isPaid
-                          ? "Quitada"
-                          : isOverdueUnpaid
-                            ? "Pendente em atraso"
-                            : "Aguardando pagamento"}
-                    </p>
-                    <span className="mt-1 block text-[11px] text-muted-foreground">
-                      {isPaid
-                        ? "Assinatura regularizada"
-                        : isCard && isYearly
-                          ? "Renovação anual"
-                          : "Confirmação automática"}
-                    </span>
-                  </div>
+                  )}
                 </div>
 
-                {/* Payment Actions or Paid Confirmation */}
+                <div>
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    Forma de pagamento
+                  </span>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
+                    {isCard
+                      ? `Cartão${activeCardBrand ? ` (${activeCardBrand})` : ""}${
+                          activeCardLast4 ? ` •••• ${activeCardLast4}` : ""
+                        }`
+                      : activePaymentMethod === "pix"
+                        ? "PIX"
+                        : "Acerto Manual"}
+                  </p>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    {activeGateway === "manual" || activePaymentMethod === "manual"
+                      ? "Acerto direto com o gestor"
+                      : "Pagamento digital seguro"}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {activePaidAt ? "Último pagamento" : "Situação"}
+                  </span>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
+                    {activePaidAt
+                      ? formatDate(activePaidAt)
+                      : isPaid
+                        ? "Quitada"
+                        : isOverdueUnpaid
+                          ? "Pendente em atraso"
+                          : "Aguardando pagamento"}
+                  </p>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    {isPaid
+                      ? "Assinatura regularizada"
+                      : isCard && isYearly
+                        ? "Renovação anual"
+                        : "Confirmação automática"}
+                  </span>
+                </div>
+
+                {showNextInvoice && (
+                  <div>
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Próxima fatura
+                    </span>
+                    <p className="mt-1 flex items-center gap-1.5 font-display text-sm font-bold text-foreground sm:text-base">
+                      <Calendar className="size-3.5 text-muted-foreground" />
+                      {formatDate(billing.next_invoice_date)}
+                    </p>
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                      {nextInvoiceCaption}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Section C: Payment Options (monochrome PIX with official logo, rounded-lg buttons) */}
+              <div className="border-t border-white/[0.06] pt-6">
                 {isPaid ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-xs text-emerald-300">
-                    <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+                  <div className="flex items-center gap-2.5 text-xs text-emerald-400">
+                    <CheckCircle2 className="size-4 shrink-0" />
                     <span>
-                      Esta fatura está quitada. Obrigado por manter sua assinatura em dia!
+                      Esta fatura está quitada. Obrigado por manter sua assinatura em dia.
                     </span>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-4 rounded-xl border border-border/60 bg-background/40 p-4 sm:p-5">
+                  <div className="space-y-5">
                     {manualOnly ? (
                       <p className="text-xs text-muted-foreground">
                         Esta cobrança está configurada para acerto manual. Caso já tenha pago,
@@ -793,30 +836,31 @@ export default function CustomerFinancialPage() {
                       </p>
                     ) : (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
                           <div>
-                            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                              Opções de Pagamento
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                              Opções de pagamento
                             </h3>
                             <p className="mt-0.5 text-xs text-muted-foreground">
-                              Escolha pagar instantaneamente via{" "}
-                              <strong className="text-foreground">PIX</strong> ou com{" "}
-                              <strong className="text-foreground">Cartão de Crédito</strong>.
+                              Pague instantaneamente via{" "}
+                              <span className="font-medium text-foreground">PIX</span> ou com{" "}
+                              <span className="font-medium text-foreground">Cartão de Crédito</span>.
                             </p>
                           </div>
-                          <div className="flex flex-wrap gap-2">
+
+                          <div className="flex flex-wrap items-center gap-2.5">
                             {pixReady && (
                               <button
                                 type="button"
                                 disabled={payingMethod !== null}
                                 onClick={() => void handleCheckout("pix")}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                                className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-white/25 hover:bg-white/[0.11] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                               >
-                                <QrCode className="size-3.5" />
+                                <PixIcon className="size-4 shrink-0 text-foreground" />
                                 {payingMethod === "pix"
-                                  ? "Gerando QR Code..."
+                                  ? "Gerando PIX..."
                                   : activePixCode || activePixQr
-                                    ? "Gerar novo QR Code PIX"
+                                    ? "Gerar novo PIX"
                                     : "Pagar com PIX"}
                               </button>
                             )}
@@ -825,23 +869,23 @@ export default function CustomerFinancialPage() {
                                 type="button"
                                 disabled={payingMethod !== null}
                                 onClick={handleCardButtonClick}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                               >
-                                <CreditCard className="size-3.5" />
+                                <CreditCard className="size-4 shrink-0" />
                                 {payingMethod === "card"
-                                  ? "Iniciando pagamento..."
+                                  ? "Iniciando..."
                                   : "Pagar com Cartão"}
                               </button>
                             )}
                           </div>
                         </div>
 
-                        {/* PIX QR Code Box */}
+                        {/* Monochrome PIX QR Code Panel */}
                         {(activePixQr || activePixCode) && (
-                          <div className="rounded-xl border border-emerald-500/30 bg-card/90 p-4 sm:p-5">
-                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                                <QrCode className="size-4" />
+                          <div className="rounded-xl bg-white/[0.03] p-5">
+                            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                                <PixIcon className="size-4 text-foreground" />
                                 <span>PIX Instantâneo — QR Code</span>
                               </div>
                               {pixRemainingSec !== null && (
@@ -857,11 +901,11 @@ export default function CustomerFinancialPage() {
 
                             <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
                               {activePixQr && (
-                                <div className="shrink-0 rounded-xl bg-white p-3 shadow-sm">
+                                <div className="shrink-0 rounded-lg bg-white p-3">
                                   <img
                                     src={normalizeQrDataUrl(activePixQr)}
                                     alt="QR Code PIX"
-                                    className="size-44 object-contain"
+                                    className="size-40 object-contain"
                                   />
                                 </div>
                               )}
@@ -876,13 +920,13 @@ export default function CustomerFinancialPage() {
                                       readOnly
                                       rows={3}
                                       value={activePixCode}
-                                      className="w-full rounded-xl border border-border bg-background p-2.5 font-mono text-[11px] text-foreground focus:outline-none"
+                                      className="w-full rounded-lg border border-white/10 bg-background/80 p-2.5 font-mono text-[11px] text-foreground focus:outline-none"
                                     />
                                     <div className="flex flex-wrap items-center gap-2">
                                       <button
                                         type="button"
                                         onClick={handleCopyPix}
-                                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 cursor-pointer"
+                                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-4 py-2 text-xs font-semibold text-background transition hover:bg-foreground/90 cursor-pointer"
                                       >
                                         {copied ? (
                                           <Check className="size-3.5" />
@@ -905,10 +949,10 @@ export default function CustomerFinancialPage() {
 
                         {/* Card Hosted Checkout Link */}
                         {activeCardLink && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-3.5 py-2.5 text-xs text-foreground">
                             <span className="flex items-center gap-2 font-medium">
-                              <ShieldCheck className="size-4 shrink-0" />
-                              Página de pagamento segura gerada!
+                              <ShieldCheck className="size-4 shrink-0 text-emerald-400" />
+                              Página de pagamento segura gerada.
                             </span>
                             <a
                               href={activeCardLink}
@@ -932,100 +976,102 @@ export default function CustomerFinancialPage() {
                 )}
               </div>
 
-              {/* Right Column: Invoice History */}
-              <div className="lg:col-span-5 rounded-2xl border border-border/70 bg-card p-5 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-base font-bold text-foreground">
-                      Histórico de Faturas
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      {openInvoices.length > 0
-                        ? "Clique em uma fatura em aberto para pagar."
-                        : "Acompanhe seus lançamentos e quitações."}
-                    </p>
-                  </div>
-                  <span className="rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                    {historyList.length}{" "}
-                    {historyList.length === 1 ? "fatura" : "faturas"}
-                  </span>
-                </div>
-
-                {historyList.length === 0 ? (
-                  <div className="rounded-xl border border-border/50 bg-background/40 p-6 text-center text-xs text-muted-foreground">
-                    Nenhum pagamento registrado até o momento.
-                  </div>
-                ) : (
-                  <div className="space-y-2 text-xs">
-                    {historyList.slice(0, 10).map((inv) => {
-                      const effStatus = getEffectiveInvoiceStatus(inv);
-                      const isInvPaid = effStatus === "paid";
-                      const isInvOverdueUnpaid = !isInvPaid && effStatus === "overdue";
-                      const isInvInstallment =
-                        inv.billing_cycle === "yearly" &&
-                        (Boolean(inv.allow_installments) || inv.installments === 12);
-                      const installmentCents = isInvInstallment
-                        ? Math.round(inv.amount_cents / 12)
-                        : inv.amount_cents;
-                      const isSelectable =
-                        !isInvPaid && (effStatus === "pending" || effStatus === "overdue");
-                      const isSelected = activeInvoice?.id === inv.id;
-
-                      return (
-                        <button
-                          key={inv.id}
-                          type="button"
-                          disabled={!isSelectable}
-                          onClick={() => {
-                            if (isSelectable) {
-                              setSelectedInvoiceId(inv.id);
-                              setCheckoutError("");
-                            }
-                          }}
-                          className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-                            isSelected && isSelectable
-                              ? "border-primary/50 bg-primary/10"
-                              : isInvOverdueUnpaid
-                                ? "border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 cursor-pointer"
-                                : isSelectable
-                                  ? "border-border/60 bg-background/40 hover:border-border hover:bg-background/70 cursor-pointer"
-                                  : "border-border/50 bg-background/30 cursor-default"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate font-semibold text-foreground">
-                                {inv.plan_name}
-                              </span>
-                              {isSelected && isSelectable && (
-                                <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-primary">
-                                  Selecionada
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-muted-foreground">
-                              {isInvPaid && inv.paid_at
-                                ? `Pago em ${formatDate(inv.paid_at)} • Venc. ${formatDate(inv.due_date)}`
-                                : `Venc. ${formatDate(inv.due_date)}`}
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 flex-col items-end gap-1">
-                            <span className="font-mono font-semibold tabular-nums text-foreground">
-                              {isInvInstallment
-                                ? `${formatCurrencyCents(installmentCents)}/mês`
-                                : formatCurrencyCents(inv.amount_cents)}
-                            </span>
-                            <InvoiceStatusBadge status={effStatus} />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+              {/* Section D: Integrated Secure Contract Section */}
+              <div className="border-t border-white/[0.06] pt-6">
+                <CustomerContractsStrip />
               </div>
-            </div>
-          </>
+            </section>
+
+            {/* Right Column: Invoice History */}
+            <aside className="lg:col-span-5 rounded-2xl border border-border/60 bg-card p-6 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold text-foreground">
+                    Histórico de faturas
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {openInvoices.length > 0
+                      ? "Clique em uma fatura em aberto para pagar."
+                      : "Acompanhe seus lançamentos e quitações."}
+                  </p>
+                </div>
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {historyList.length}{" "}
+                  {historyList.length === 1 ? "fatura" : "faturas"}
+                </span>
+              </div>
+
+              {historyList.length === 0 ? (
+                <p className="py-4 text-xs text-muted-foreground">
+                  Nenhum pagamento registrado até o momento.
+                </p>
+              ) : (
+                <div className="divide-y divide-white/[0.05] text-xs">
+                  {historyList.slice(0, 10).map((inv) => {
+                    const effStatus = getEffectiveInvoiceStatus(inv);
+                    const isInvPaid = effStatus === "paid";
+                    const isInvInstallment =
+                      inv.billing_cycle === "yearly" &&
+                      (Boolean(inv.allow_installments) || inv.installments === 12);
+                    const installmentCents = isInvInstallment
+                      ? Math.round(inv.amount_cents / 12)
+                      : inv.amount_cents;
+                    const isSelectable =
+                      !isInvPaid && (effStatus === "pending" || effStatus === "overdue");
+                    const isSelected = activeInvoice?.id === inv.id;
+
+                    return (
+                      <button
+                        key={inv.id}
+                        type="button"
+                        disabled={!isSelectable}
+                        onClick={() => {
+                          if (isSelectable) {
+                            setSelectedInvoiceId(inv.id);
+                            setCheckoutError("");
+                          }
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-left transition ${
+                          isSelected && isSelectable
+                            ? "bg-white/[0.05]"
+                            : isSelectable
+                              ? "hover:bg-white/[0.03] cursor-pointer"
+                              : "cursor-default"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate font-semibold text-foreground">
+                              {inv.plan_name}
+                            </span>
+                            {isSelected && isSelectable && (
+                              <span className="rounded bg-white/[0.09] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground">
+                                Selecionada
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            {isInvPaid && inv.paid_at
+                              ? `Pago em ${formatDate(inv.paid_at)} • Venc. ${formatDate(inv.due_date)}`
+                              : `Venc. ${formatDate(inv.due_date)}`}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="font-mono font-semibold tabular-nums text-foreground">
+                            {isInvInstallment
+                              ? `${formatCurrencyCents(installmentCents)}/mês`
+                              : formatCurrencyCents(inv.amount_cents)}
+                          </span>
+                          <InvoiceStatusBadge status={effStatus} />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+          </div>
         ) : null}
       </div>
 

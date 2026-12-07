@@ -3,6 +3,7 @@ import type {
   BillingCycle,
   BillingPlan,
   CatalogPlansResponse,
+  ChargeGenerationMode,
   CustomerOnboardingDetailResponse,
   OnboardingPortfolioResponse,
   OnboardingReadModel,
@@ -193,8 +194,15 @@ export const billingCommands = {
 
   async generatePackageCharges(params: {
     riderId: string;
+    mode?: ChargeGenerationMode;
+    selected_stages?: AdhesionStageKey[];
     allowed_payment_methods?: PaymentMethod[];
     due_in_days?: number;
+    due_date?: string;
+    plan_name?: string;
+    notes?: string;
+    approve_immediately?: boolean;
+    paid_at?: string;
   }): Promise<{ created_count: number; onboarding: OnboardingReadModel }> {
     const res = await fetch(
       `/api/admin/billing/onboardings/${encodeURIComponent(params.riderId)}/generate-charges`,
@@ -202,18 +210,25 @@ export const billingCommands = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: params.mode ?? "unified",
+          selected_stages: params.selected_stages,
           allowed_payment_methods: params.allowed_payment_methods ?? [
             "pix",
             "card",
             "manual",
           ],
           due_in_days: params.due_in_days ?? 5,
+          due_date: params.due_date,
+          plan_name: params.plan_name,
+          notes: params.notes,
+          approve_immediately: params.approve_immediately,
+          paid_at: params.paid_at,
         }),
       },
     );
     return parseResponse<{ created_count: number; onboarding: OnboardingReadModel }>(
       res,
-      "Falha ao gerar pacote de cobranças da adesão.",
+      "Falha ao gerar cobranças da adesão.",
     );
   },
 

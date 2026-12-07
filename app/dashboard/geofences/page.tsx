@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
+import { Combobox } from "@/app/components/ui/combobox";
 import { ReverseAddress } from "@/app/components/reverse-address";
 import { GoogleMapView } from "@/app/dashboard/components/google-map-view";
 import { useMotorcycle } from "@/hooks/use-motorcycle";
@@ -414,17 +415,18 @@ export default function GeofencesPage() {
           </div>
 
           {motorcycles.length > 1 && (
-            <select
+            <Combobox
               value={selectedVehicleId ?? ""}
-              onChange={(e) => setSelectedVehicleId(e.target.value)}
-              className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground"
-            >
-              {motorcycles.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {formatVehicleDisplayName(m)} ({m.license_plate || "sem placa"})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedVehicleId}
+              ariaLabel="Selecionar veículo"
+              searchPlaceholder="Buscar veículo ou placa..."
+              triggerClassName="bg-card px-3.5 py-2 font-semibold min-w-[220px]"
+              align="right"
+              options={motorcycles.map((m) => ({
+                value: m.id ?? "",
+                label: `${formatVehicleDisplayName(m)} (${m.license_plate || "sem placa"})`,
+              }))}
+            />
           )}
         </div>
 
@@ -578,27 +580,31 @@ export default function GeofencesPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">Geometria</label>
-                <select
+                <Combobox
                   value={shape}
-                  onChange={(e) => setShape(e.target.value as GeofenceShape)}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
-                >
-                  <option value="circle">Circular (Raio)</option>
-                  <option value="polygon">Polígono Livre</option>
-                </select>
+                  onChange={(val) => setShape(val as GeofenceShape)}
+                  searchable={false}
+                  triggerClassName="py-2"
+                  options={[
+                    { value: "circle", label: "Circular (Raio)" },
+                    { value: "polygon", label: "Polígono Livre" },
+                  ]}
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">Finalidade</label>
-                <select
+                <Combobox
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as GeofenceKind)}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
-                >
-                  <option value="safe_zone">Zona Segura</option>
-                  <option value="restricted_zone">Área Restrita</option>
-                  <option value="checkpoint">Ponto de Controle</option>
-                  <option value="anchor">Âncora</option>
-                </select>
+                  onChange={(val) => setKind(val as GeofenceKind)}
+                  searchable={false}
+                  triggerClassName="py-2"
+                  options={[
+                    { value: "safe_zone", label: "Zona Segura" },
+                    { value: "restricted_zone", label: "Área Restrita" },
+                    { value: "checkpoint", label: "Ponto de Controle" },
+                    { value: "anchor", label: "Âncora" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -622,15 +628,17 @@ export default function GeofencesPage() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-muted-foreground">Disparar Alerta ao</label>
-              <select
+              <Combobox
                 value={triggerOn}
-                onChange={(e) => setTriggerOn(e.target.value as GeofenceTrigger)}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
-              >
-                <option value="both">Entrar e Sair (Entrada + Saída)</option>
-                <option value="exit">Somente ao Sair</option>
-                <option value="enter">Somente ao Entrar</option>
-              </select>
+                onChange={(val) => setTriggerOn(val as GeofenceTrigger)}
+                searchable={false}
+                triggerClassName="py-2"
+                options={[
+                  { value: "both", label: "Entrar e Sair (Entrada + Saída)" },
+                  { value: "exit", label: "Somente ao Sair" },
+                  { value: "enter", label: "Somente ao Entrar" },
+                ]}
+              />
             </div>
 
             <div className="rounded-xl border border-border/70 bg-background/40 p-3 space-y-2.5">

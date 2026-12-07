@@ -52,7 +52,10 @@ export default function OrganizationsAdminPage() {
   const [tenants, setTenants] = useState<TenantItem[]>([]);
   const [statsMap, setStatsMap] = useState<Record<string, TenantStats>>({});
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("search") || "";
+  });
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Modal: Theme / Branding
@@ -468,8 +471,17 @@ export default function OrganizationsAdminPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar por nome, razão social, slug ou CNPJ..."
-                className="w-full rounded-xl bg-background/60 pl-10 pr-4 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                className="w-full rounded-xl bg-background/60 pl-10 pr-14 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
