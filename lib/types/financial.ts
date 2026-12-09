@@ -1,5 +1,5 @@
 export type PaymentMethod = "card" | "pix" | "manual";
-export type GatewayProvider = "abacatepay" | "manual";
+export type GatewayProvider = "abacatepay" | "infinitepay" | "manual";
 export type BillingCycle = "monthly" | "yearly" | "one_time";
 export type ComplianceStatus = "compliant" | "overdue" | "pending";
 export type InvoiceStatus = "pending" | "paid" | "overdue" | "cancelled";
@@ -141,6 +141,8 @@ export type CustomerCurrentBillingResponse = {
   payment_method: PaymentMethod;
   allowed_payment_methods?: PaymentMethod[];
   gateway: GatewayProvider;
+  card_gateway?: GatewayProvider;
+  pix_gateway?: GatewayProvider;
   card_brand?: string;
   card_last4?: string;
   due_date: string;

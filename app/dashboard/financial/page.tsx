@@ -22,6 +22,10 @@ import {
   type CardCheckoutPayload,
 } from "@/app/dashboard/financial/components/credit-card-3d-form";
 import { CustomerContractsStrip } from "@/app/dashboard/financial/components/customer-contracts-strip";
+import {
+  InfinitePayBadge,
+  InfinitePayCardNotice,
+} from "@/app/dashboard/financial/components/infinitepay-badge";
 import { PixIcon } from "@/app/dashboard/financial/components/pix-icon";
 import type {
   AdhesionStageKey,
@@ -57,6 +61,49 @@ function formatCurrencyCents(cents?: number) {
     style: "currency",
     currency: "BRL",
   });
+}
+
+function splitCurrencyParts(cents?: number) {
+  const value = (cents ?? 0) / 100;
+  const parts = new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).formatToParts(value);
+
+  let sign = "";
+  let symbol = "R$";
+  let integer = "";
+  let decimal = "";
+
+  for (const part of parts) {
+    if (part.type === "minusSign") sign += part.value;
+    else if (part.type === "currency") symbol = part.value;
+    else if (part.type === "integer" || part.type === "group") integer += part.value;
+    else if (part.type === "decimal" || part.type === "fraction") decimal += part.value;
+  }
+
+  return {
+    sign,
+    symbol,
+    integer: integer || "0",
+    decimal: decimal || ",00",
+  };
+}
+
+function parsePlanTitle(raw: string, stripParenthetical: boolean) {
+  const segments = raw
+    .split("•")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let title = segments[0] ?? raw;
+  const reference = segments.length > 1 ? segments.slice(1).join(" · ") : null;
+
+  if (stripParenthetical) {
+    const cleaned = title.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (cleaned) title = cleaned;
+  }
+
+  return { title, reference };
 }
 
 function formatDate(iso?: string) {
@@ -167,7 +214,7 @@ function isPostAdhesionThreeMonthsWindow(
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   if (status === "paid") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-400 ring-1 ring-inset ring-emerald-500/20">
         <CheckCircle2 className="size-3" />
         Paga
       </span>
@@ -175,7 +222,7 @@ function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   }
   if (status === "overdue") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-rose-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-400 ring-1 ring-inset ring-rose-500/20">
         <AlertCircle className="size-3" />
         Vencida
       </span>
@@ -183,14 +230,14 @@ function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   }
   if (status === "cancelled") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-white/10">
         Cancelada
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-400">
-      <Clock className="size-3" />
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 ring-1 ring-inset ring-amber-400/20">
+      <Clock className="size-3 text-amber-400" />
       Em aberto
     </span>
   );
@@ -275,6 +322,47 @@ export default function CustomerFinancialPage() {
       active = false;
     };
   }, []);
+
+  // Actively verify hosted-checkout redirect return (e.g. InfinitePay redirect_url query params)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const orderNSU = params.get("order_nsu")?.trim() || "";
+    const transactionNSU = params.get("transaction_nsu")?.trim() || "";
+    const slug = (params.get("slug") || params.get("invoice_slug") || "").trim();
+    if (!orderNSU || !transactionNSU || !slug) return;
+
+    let active = true;
+    fetch("/api/financial/checkout/verify-return", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "infinitepay",
+        order_nsu: orderNSU,
+        transaction_nsu: transactionNSU,
+        slug,
+      }),
+    })
+      .then(async (res) => {
+        if (!active) return;
+        const body = await res.json().catch(() => null);
+        if (res.ok && body?.paid) {
+          setPaymentConfirmed(true);
+        }
+        await loadBilling(true);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (typeof window !== "undefined") {
+          const cleanUrl = window.location.pathname;
+          window.history.replaceState({}, "", cleanUrl);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loadBilling]);
 
   const openInvoices = useMemo(
     () =>
@@ -493,13 +581,21 @@ export default function CustomerFinancialPage() {
     return ["pix", "card"];
   }, [activeInvoice?.allowed_payment_methods, billing?.allowed_payment_methods, activePaymentMethod]);
 
-  const onlineConfigured = Boolean(billing?.gateways_configured?.abacatepay);
+  const onlineConfigured = Boolean(
+    billing?.gateways_configured?.pix ||
+      billing?.gateways_configured?.card ||
+      billing?.gateways_configured?.abacatepay ||
+      billing?.gateways_configured?.infinitepay,
+  );
   const pixReady =
     allowedMethods.includes("pix") &&
-    (billing?.gateways_configured?.pix ?? onlineConfigured);
+    (billing?.gateways_configured?.pix ?? Boolean(billing?.gateways_configured?.abacatepay));
   const cardReady =
     allowedMethods.includes("card") &&
     (billing?.gateways_configured?.card ?? onlineConfigured);
+  const isInfinitePayCard =
+    billing?.card_gateway === "infinitepay" ||
+    (!billing?.card_gateway && Boolean(billing?.gateways_configured?.infinitepay));
   const manualOnly = allowedMethods.length === 1 && allowedMethods[0] === "manual";
   const canPayAmount = activeAmountCents > 0;
   const transparentCardEnabled = Boolean(
@@ -630,95 +726,122 @@ export default function CustomerFinancialPage() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
             {/* Left Column: Single Unified Financial Card */}
             <section
-              className={`lg:col-span-7 rounded-2xl border bg-card p-6 sm:p-8 space-y-7 ${
-                isOverdueUnpaid ? "border-rose-500/30" : "border-border/60"
+              className={`lg:col-span-7 rounded-2xl border bg-card p-6 sm:p-8 shadow-[0_1px_0_0_rgba(255,255,255,0.03)_inset] ${
+                isOverdueUnpaid ? "border-rose-500/30" : "border-white/[0.08]"
               }`}
             >
               {/* Section A: Header, Total Value & Included Item Names (no unit prices) */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {openInvoices.length > 1 ? "Fatura selecionada" : "Fatura atual"} •{" "}
-                      {cycleLabel}
-                    </span>
-                    <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                      {activePlanName}
-                    </h2>
-                  </div>
-                  <InvoiceStatusBadge status={activeStatus} />
-                </div>
+              {(() => {
+                const { title: planTitle, reference: planRef } = parsePlanTitle(
+                  activePlanName,
+                  includedItemNames.length > 0,
+                );
+                const amountParts = splitCurrencyParts(
+                  showMonthlyInstallment ? monthlyCents : activeAmountCents,
+                );
 
-                <div className="flex flex-wrap items-end justify-between gap-4 pt-1">
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {showMonthlyInstallment ? "Valor mensal (12x)" : "Valor total"}
-                    </span>
-                    {showMonthlyInstallment ? (
-                      <>
-                        <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums text-foreground sm:text-4xl">
-                          {formatCurrencyCents(monthlyCents)}
-                          <span className="font-sans text-sm font-medium text-muted-foreground">
-                            /mês
+                return (
+                  <div className="space-y-6 pb-6 border-b border-white/[0.06]">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground/80">
+                          <span>
+                            {openInvoices.length > 1 ? "Fatura selecionada" : "Fatura atual"}
                           </span>
-                        </p>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          Total anual: {formatCurrencyCents(activeAmountCents)}
+                          <span aria-hidden="true" className="text-white/20">
+                            /
+                          </span>
+                          <span>{cycleLabel}</span>
+                          {planRef && (
+                            <>
+                              <span aria-hidden="true" className="text-white/20">
+                                /
+                              </span>
+                              <span className="font-mono tracking-normal text-muted-foreground">
+                                {planRef}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h2 className="mt-1.5 font-display text-xl font-semibold tracking-[-0.015em] text-foreground sm:text-2xl">
+                          {planTitle}
+                        </h2>
+                      </div>
+                      <InvoiceStatusBadge status={activeStatus} />
+                    </div>
+
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <div>
+                        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground/75">
+                          {showMonthlyInstallment ? "Valor mensal (12x)" : "Valor total"}
                         </span>
-                      </>
-                    ) : (
-                      <p className="mt-1 font-display text-3xl font-bold tracking-tight tabular-nums text-foreground sm:text-4xl">
-                        {formatCurrencyCents(activeAmountCents)}
+                        <div className="mt-2 flex items-baseline">
+                          <span className="mr-1.5 font-sans text-lg font-medium text-muted-foreground sm:text-xl">
+                            {amountParts.sign}
+                            {amountParts.symbol}
+                          </span>
+                          <span className="font-sans text-4xl font-bold leading-none tracking-[-0.03em] text-foreground sm:text-[2.75rem]">
+                            {amountParts.integer}
+                          </span>
+                          <span className="font-sans text-2xl font-semibold leading-none tracking-[-0.02em] text-muted-foreground/75 sm:text-[1.75rem]">
+                            {amountParts.decimal}
+                          </span>
+                          {showMonthlyInstallment && (
+                            <span className="ml-1.5 font-sans text-sm font-medium text-muted-foreground">
+                              /mês
+                            </span>
+                          )}
+                        </div>
+                        {showMonthlyInstallment && (
+                          <span className="mt-1.5 block text-xs text-muted-foreground">
+                            Total anual: {formatCurrencyCents(activeAmountCents)}
+                          </span>
+                        )}
+                      </div>
+
+                      {!isPaid && canInstallment12x && (
+                        <div className="inline-flex rounded-lg bg-white/[0.04] p-1 text-xs ring-1 ring-inset ring-white/[0.06]">
+                          <button
+                            type="button"
+                            onClick={() => setUseInstallments(true)}
+                            className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
+                              useInstallments
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            12x no cartão
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setUseInstallments(false)}
+                            className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
+                              !useInstallments
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            À vista
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {includedItemNames.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Itens incluídos:{" "}
+                        <span className="font-medium text-foreground/90">
+                          {includedItemNames.join(" · ")}
+                        </span>
                       </p>
                     )}
                   </div>
-
-                  {!isPaid && canInstallment12x && (
-                    <div className="inline-flex rounded-lg bg-white/[0.04] p-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setUseInstallments(true)}
-                        className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
-                          useInstallments
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        12x no cartão
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUseInstallments(false)}
-                        className={`rounded-md px-3 py-1.5 font-semibold transition cursor-pointer ${
-                          !useInstallments
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        À vista
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {includedItemNames.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs text-muted-foreground">Itens incluídos:</span>
-                    {includedItemNames.map((itemName) => (
-                      <span
-                        key={itemName}
-                        className="rounded-md bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-foreground/90"
-                      >
-                        {itemName}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+                );
+              })()}
 
               {/* Section B: Flat Metadata Row (no inner cards; Next Invoice only when adhesion is paid) */}
               <div
-                className={`grid grid-cols-2 gap-x-6 gap-y-4 pt-2 ${
+                className={`grid grid-cols-2 gap-x-6 gap-y-4 py-6 ${
                   showNextInvoice ? "sm:grid-cols-4" : "sm:grid-cols-3"
                 }`}
               >
@@ -810,7 +933,7 @@ export default function CustomerFinancialPage() {
               </div>
 
               {/* Section C: Payment Options (monochrome PIX with official logo, rounded-lg buttons) */}
-              <div className="border-t border-white/[0.06] pt-6">
+              <div className="border-t border-white/[0.06] py-6">
                 {isPaid ? (
                   <div className="flex items-center gap-2.5 text-xs text-emerald-400">
                     <CheckCircle2 className="size-4 shrink-0" />
@@ -875,10 +998,17 @@ export default function CustomerFinancialPage() {
                                 {payingMethod === "card"
                                   ? "Iniciando..."
                                   : "Pagar com Cartão"}
+                                {isInfinitePayCard && !transparentCardEnabled && (
+                                  <ExternalLink className="size-3.5 shrink-0 opacity-80" />
+                                )}
                               </button>
                             )}
                           </div>
                         </div>
+
+                        {cardReady && isInfinitePayCard && !transparentCardEnabled && (
+                          <InfinitePayCardNotice allowInstallments={canInstallment12x} />
+                        )}
 
                         {/* Monochrome PIX QR Code Panel */}
                         {(activePixQr || activePixCode) && (
@@ -949,18 +1079,23 @@ export default function CustomerFinancialPage() {
 
                         {/* Card Hosted Checkout Link */}
                         {activeCardLink && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-3.5 py-2.5 text-xs text-foreground">
-                            <span className="flex items-center gap-2 font-medium">
+                          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-4 py-3 text-xs text-foreground">
+                            <span className="flex flex-wrap items-center gap-2 font-medium">
                               <ShieldCheck className="size-4 shrink-0 text-emerald-400" />
-                              Página de pagamento segura gerada.
+                              <span>
+                                {isInfinitePayCard
+                                  ? "Checkout seguro gerado."
+                                  : "Página de pagamento segura gerada."}
+                              </span>
+                              {isInfinitePayCard && <InfinitePayBadge />}
                             </span>
                             <a
                               href={activeCardLink}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold underline"
+                              className="inline-flex items-center gap-1 font-semibold text-emerald-300 underline decoration-emerald-400/50 underline-offset-4 hover:text-emerald-200"
                             >
-                              Abrir página de pagamento <ExternalLink className="size-3" />
+                              Abrir página externa <ExternalLink className="size-3" />
                             </a>
                           </div>
                         )}

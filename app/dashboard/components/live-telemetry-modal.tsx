@@ -71,6 +71,20 @@ const NEUTRAL_POSITION: TelemetryPoint = {
   position: { latitude: 0, longitude: 0 },
 };
 
+function formatLastCommunication(timestamp?: string): string | null {
+  if (!timestamp) return null;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 export function LiveTelemetryModal(props: LiveTelemetryModalProps) {
   if (!props.isOpen) return null;
   return <LiveTelemetryModalContent {...props} />;
@@ -439,6 +453,7 @@ function LiveTelemetryModalContent({
   const currentBattery = telemetry.device?.battery ?? 0;
   const currentSignal = telemetry.device?.signal ?? 0;
   const currentHeading = telemetry.motion?.heading ?? 0;
+  const lastCommunication = formatLastCommunication(telemetry.timestamp);
   const hasActiveAnchor = geofences.some((g) => g.kind === "anchor" && g.active);
   const pulseMode = breachBanner ? "breach" : hasActiveAnchor ? "anchor" : "none";
 
@@ -587,11 +602,11 @@ function LiveTelemetryModalContent({
                       className="truncate text-[11px] text-foreground/90"
                     />
                   </div>
-                  {telemetry.timestamp && (
+                  {lastCommunication && (
                     <span className="text-[11px] text-muted-foreground">
-                      Atualizado:{" "}
+                      Última comunicação:{" "}
                       <strong className="text-foreground">
-                        {new Date(telemetry.timestamp).toLocaleTimeString("pt-BR")}
+                        {lastCommunication}
                       </strong>
                     </span>
                   )}
@@ -672,6 +687,12 @@ function LiveTelemetryModalContent({
                     </div>
 
                     <div className="rounded-xl border border-border bg-background/50 p-3 text-xs space-y-1.5">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Última comunicação</span>
+                        <strong className="font-mono text-right text-foreground">
+                          {lastCommunication ?? "--"}
+                        </strong>
+                      </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Ignição (ACC)</span>
                         <strong className={telemetry.device?.ignition ? "text-emerald-400" : "text-amber-400"}>
