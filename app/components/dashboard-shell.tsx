@@ -13,6 +13,7 @@ import {
   LogOut,
   Radar,
   Settings,
+  ShieldAlert,
   Users,
   X,
 } from "lucide-react";
@@ -185,12 +186,47 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const role = user?.role;
   const master = isMasterAdmin(role);
   const manager = isManager(role);
+  const canViewOccurrences = master || manager;
+  const [occActiveBadge, setOccActiveBadge] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!canViewOccurrences) return;
+    let active = true;
+    const loadStats = async () => {
+      try {
+        const res = await fetch("/api/occurrences/stats", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as {
+          data?: { total_active?: number; critical_unassigned?: number };
+        };
+        const total = json?.data?.total_active ?? 0;
+        const crit = json?.data?.critical_unassigned ?? 0;
+        if (!active) return;
+        if (crit > 0) {
+          setOccActiveBadge(`${crit} CRÍT`);
+        } else if (total > 0) {
+          setOccActiveBadge(String(total));
+        } else {
+          setOccActiveBadge(undefined);
+        }
+      } catch {
+        // ignore transient badge polling errors
+      }
+    };
+    void loadStats();
+    const timer = window.setInterval(loadStats, 25_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [canViewOccurrences]);
 
   let visibleNavItems: NavItem[] = [];
 
   if (master) {
     visibleNavItems = [
       { label: "Visão Geral", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Ocorrências", href: "/admin/ocorrencias", icon: ShieldAlert, badge: occActiveBadge || "Central" },
       { label: "Cercas & Proteção", href: "/dashboard/geofences", icon: Radar },
       { label: "Trajetos", href: "/dashboard/history", icon: History },
       { label: "Gerentes", href: "/admin/managers", icon: Building2, badge: "Master" },
@@ -204,6 +240,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   } else if (manager) {
     visibleNavItems = [
       { label: "Visão Geral", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Ocorrências", href: "/admin/ocorrencias", icon: ShieldAlert, badge: occActiveBadge || "Central" },
       { label: "Cercas & Proteção", href: "/dashboard/geofences", icon: Radar },
       { label: "Trajetos", href: "/dashboard/history", icon: History },
       { label: "Clientes", href: "/admin/customers", icon: Users, badge: "Carteira" },

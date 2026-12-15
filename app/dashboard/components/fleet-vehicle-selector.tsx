@@ -260,20 +260,11 @@ function VehicleHoverTooltip({ tooltip }: { tooltip: TooltipState }) {
         </span>
       </div>
 
-      {/* Communication Failure Diagnostic (Admins & Managers only) */}
+      {/* Subtle communication notice (no technical details exposed) */}
       {item.hasCommunicationFailure && item.communicationFailure && (
-        <div className="mt-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 space-y-1.5">
-          <div className="flex items-start gap-1.5 text-[10px] font-semibold text-amber-200 leading-snug">
-            <AlertTriangle className="size-3.5 shrink-0 text-amber-400 mt-0.5" />
-            <span>{item.communicationFailure.message}</span>
-          </div>
-          {item.communicationFailure.possible_causes?.length > 0 && (
-            <ul className="space-y-0.5 pl-4 list-disc text-[9.5px] text-amber-200/80 leading-snug">
-              {item.communicationFailure.possible_causes.map((cause) => (
-                <li key={cause.code}>{cause.description}</li>
-              ))}
-            </ul>
-          )}
+        <div className="mt-2 flex items-center gap-1.5 px-1 text-[10px] text-amber-300/80">
+          <AlertTriangle className="size-3 shrink-0 text-amber-400/80" />
+          <span className="truncate">Sem atualização recente do veículo</span>
         </div>
       )}
 

@@ -512,7 +512,7 @@ export default function DashboardPage() {
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {activeCommunicationFailure
-                  ? "Falha de comunicação (pós-chave/sinal)"
+                  ? "Aguardando atualização de sinal"
                   : activeAnchor
                     ? "Âncora virtual armada (60m)"
                     : `${activeFenceCount} cercas ativas`}
@@ -535,38 +535,19 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Admin/Manager Internal Diagnostic Banner for Stale Ignition Communication Failure */}
+          {/* Subtle communication notice for Admins & Managers (no technical jargon) */}
           {isFleetUser && activeCommunicationFailure && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 shrink-0 text-amber-400" />
-                  <span className="text-xs font-bold text-amber-200">
-                    Indicador de Falha de Comunicação
-                  </span>
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
-                    {activeCommunicationFailure.severity === "critical" ? "Crítico" : "Atenção"}
-                  </span>
-                </div>
-                <span className="text-[11px] font-medium text-amber-200/90">
-                  {activeCommunicationFailure.message}
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200/85">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="size-3.5 shrink-0 text-amber-400/80" />
+                <span>Veículo sem atualização recente.</span>
               </div>
-              {activeCommunicationFailure.possible_causes?.length > 0 && (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-[11px] text-amber-100/85">
-                  {activeCommunicationFailure.possible_causes.map((cause, idx) => (
-                    <div
-                      key={cause.code}
-                      className="flex items-start gap-1.5 rounded-lg bg-background/40 px-2.5 py-1.5"
-                    >
-                      <span className="font-mono text-[10px] font-bold text-amber-400">
-                        {idx + 1}.
-                      </span>
-                      <span>{cause.description}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <Link
+                href="/admin/ocorrencias"
+                className="text-[11px] font-medium text-amber-300/90 hover:text-amber-200 hover:underline"
+              >
+                Acompanhar na Central →
+              </Link>
             </div>
           )}
 
