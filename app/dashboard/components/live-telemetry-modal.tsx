@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Activity,
   BatteryCharging,
@@ -28,7 +29,23 @@ import { ShareLinkPanel } from "./share-link-modal";
 import { GeofenceQuickPanel } from "./geofence-panel";
 import { useMotorcycleLocation } from "@/hooks/use-motorcycle-location";
 import { isValidCoordinate } from "@/lib/geo";
+import { consumeNdjsonStream } from "@/lib/ndjson-stream";
+import type { TripItem, TripPoint } from "@/lib/trip-format";
 import type { GeofenceEventItem, GeofenceItem } from "@/lib/types/protection";
+import type { TripPlaybackStatus } from "./trip-playback-overlay";
+
+const RecentTripsGadget = dynamic(
+  () => import("./recent-trips-gadget").then((mod) => mod.RecentTripsGadget),
+  { ssr: false },
+);
+
+const TripPlaybackOverlay = dynamic(
+  () => import("./trip-playback-overlay").then((mod) => mod.TripPlaybackOverlay),
+  { ssr: false },
+);
+
+const EMPTY_GEOFENCES: ReadonlyArray<GeofenceItem> = [];
+const PLAYBACK_FIT_PADDING = { top: 76, right: 56, bottom: 215, left: 56 };
 
 interface LiveTelemetryModalProps {
   isOpen: boolean;
@@ -116,6 +133,135 @@ function LiveTelemetryModalContent({
   const effectiveTab = !canSendCommands && activeTab === "commands" ? "telemetry" : activeTab;
   const [panelOpen, setPanelOpen] = useState(true);
   const seededRef = useRef(false);
+
+  // Trip streaming playback state (reuses the live GoogleMapView instance)
+  const [activeTrip, setActiveTrip] = useState<TripItem | null>(null);
+  const [playbackPoints, setPlaybackPoints] = useState<TripPoint[]>([]);
+  const [playbackStatus, setPlaybackStatus] = useState<TripPlaybackStatus>("idle");
+  const [playbackProgress, setPlaybackProgress] = useState<{ loaded: number; total: number }>({
+    loaded: 0,
+    total: 0,
+  });
+  const [playbackError, setPlaybackError] = useState("");
+  const [showTripInsights, setShowTripInsights] = useState(false);
+  const [fitBoundsTrigger, setFitBoundsTrigger] = useState(0);
+  const [liveReturnTrigger, setLiveReturnTrigger] = useState(0);
+  const playbackAbortRef = useRef<AbortController | null>(null);
+
+  const stopTripPlayback = useCallback(() => {
+    playbackAbortRef.current?.abort();
+    playbackAbortRef.current = null;
+    setActiveTrip(null);
+    setPlaybackPoints([]);
+    setPlaybackStatus("idle");
+    setPlaybackProgress({ loaded: 0, total: 0 });
+    setPlaybackError("");
+    setShowTripInsights(false);
+    setLiveReturnTrigger((n) => n + 1);
+  }, []);
+
+  const startTripStream = useCallback(async (trip: TripItem) => {
+    playbackAbortRef.current?.abort();
+    const controller = new AbortController();
+    playbackAbortRef.current = controller;
+
+    setActiveTrip(trip);
+    setPlaybackPoints([]);
+    setPlaybackStatus("streaming");
+    setPlaybackProgress({ loaded: 0, total: trip.point_count ?? 0 });
+    setPlaybackError("");
+    setShowTripInsights(false);
+
+    let finishedWithError = false;
+
+    try {
+      await consumeNdjsonStream(
+        `/api/trips/${encodeURIComponent(trip.id)}/stream?batch_size=12`,
+        {
+          signal: controller.signal,
+          frameDelayMs: 28,
+          onFrame: (frame) => {
+            if (frame.type === "meta") {
+              if (frame.trip) {
+                setActiveTrip(frame.trip);
+              }
+              setPlaybackProgress((prev) => ({
+                loaded: prev.loaded,
+                total: frame.total ?? prev.total,
+              }));
+              return;
+            }
+
+            if (frame.type === "chunk" && Array.isArray(frame.points) && frame.points.length > 0) {
+              const incoming = frame.points;
+              setPlaybackPoints((prev) => [...prev, ...incoming]);
+              setPlaybackProgress((prev) => ({
+                loaded: frame.loaded ?? prev.loaded + incoming.length,
+                total: Math.max(frame.total ?? prev.total, frame.loaded ?? 0),
+              }));
+              return;
+            }
+
+            if (frame.type === "done") {
+              setPlaybackStatus("done");
+              setPlaybackProgress((prev) => ({
+                loaded: frame.loaded ?? prev.loaded,
+                total: frame.total ?? prev.total,
+              }));
+              setShowTripInsights(true);
+              setFitBoundsTrigger((n) => n + 1);
+              return;
+            }
+
+            if (frame.type === "error") {
+              finishedWithError = true;
+              setPlaybackError(frame.message || "Falha ao reproduzir trajeto.");
+              setPlaybackStatus("error");
+            }
+          },
+        },
+      );
+
+      if (!controller.signal.aborted && !finishedWithError) {
+        setPlaybackStatus((prev) => {
+          if (prev === "streaming") {
+            setShowTripInsights(true);
+            setFitBoundsTrigger((n) => n + 1);
+            return "done";
+          }
+          return prev;
+        });
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPlaybackError(
+        err instanceof Error ? err.message : "Não foi possível reproduzir o trajeto.",
+      );
+      setPlaybackStatus("error");
+    }
+  }, []);
+
+  const handleSelectRecentTrip = useCallback(
+    (trip: TripItem) => {
+      if (activeTrip?.id === trip.id) {
+        stopTripPlayback();
+        return;
+      }
+      void startTripStream(trip);
+    },
+    [activeTrip?.id, startTripStream, stopTripPlayback],
+  );
+
+  const handleReplayActiveTrip = useCallback(() => {
+    if (!activeTrip) return;
+    void startTripStream(activeTrip);
+  }, [activeTrip, startTripStream]);
+
+  useEffect(() => {
+    return () => {
+      playbackAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (locationState.status === "ok" && !seededRef.current) {
@@ -457,6 +603,48 @@ function LiveTelemetryModalContent({
   const hasActiveAnchor = geofences.some((g) => g.kind === "anchor" && g.active);
   const pulseMode = breachBanner ? "breach" : hasActiveAnchor ? "anchor" : "none";
 
+  const isPlaybackActive = activeTrip !== null;
+  const playbackLatestPoint =
+    playbackPoints.length > 0 ? playbackPoints[playbackPoints.length - 1] : null;
+  const playbackOriginPoint = useMemo(() => {
+    if (!activeTrip) return null;
+    if (playbackPoints.length > 0 && isValidCoordinate(playbackPoints[0].latitude, playbackPoints[0].longitude)) {
+      return { latitude: playbackPoints[0].latitude, longitude: playbackPoints[0].longitude };
+    }
+    if (activeTrip.origin && isValidCoordinate(activeTrip.origin.latitude, activeTrip.origin.longitude)) {
+      return { latitude: activeTrip.origin.latitude, longitude: activeTrip.origin.longitude };
+    }
+    return null;
+  }, [activeTrip, playbackPoints]);
+
+  const mapPosition = useMemo(() => {
+    if (!isPlaybackActive) return telemetry.position;
+    if (
+      playbackLatestPoint &&
+      isValidCoordinate(playbackLatestPoint.latitude, playbackLatestPoint.longitude)
+    ) {
+      return {
+        latitude: playbackLatestPoint.latitude,
+        longitude: playbackLatestPoint.longitude,
+      };
+    }
+    if (
+      activeTrip &&
+      activeTrip.origin &&
+      isValidCoordinate(activeTrip.origin.latitude, activeTrip.origin.longitude)
+    ) {
+      return {
+        latitude: activeTrip.origin.latitude,
+        longitude: activeTrip.origin.longitude,
+      };
+    }
+    return telemetry.position;
+  }, [isPlaybackActive, playbackLatestPoint, activeTrip, telemetry.position]);
+
+  const mapHeading = isPlaybackActive
+    ? (playbackLatestPoint?.heading ?? activeTrip?.origin?.heading ?? 0)
+    : currentHeading;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 md:p-5 animate-in fade-in duration-200">
       <div className="relative flex h-full w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
@@ -585,32 +773,65 @@ function LiveTelemetryModalContent({
             ) : (
               <>
                 <GoogleMapView
-                  position={telemetry.position}
-                  heading={currentHeading}
-                  history={history}
-                  geofences={geofences}
-                  pulseMode={pulseMode}
+                  position={mapPosition}
+                  heading={mapHeading}
+                  originPosition={playbackOriginPoint}
+                  originTitle="Partida do trajeto"
+                  history={isPlaybackActive ? playbackPoints : history}
+                  geofences={isPlaybackActive ? EMPTY_GEOFENCES : geofences}
+                  pulseMode={isPlaybackActive ? "none" : pulseMode}
+                  polylineColor={isPlaybackActive ? "#38bdf8" : "#ef251b"}
+                  followPosition={!isPlaybackActive || playbackStatus === "streaming"}
+                  fitBoundsPoints={isPlaybackActive ? playbackPoints : null}
+                  fitBoundsTrigger={fitBoundsTrigger}
+                  fitBoundsPadding={PLAYBACK_FIT_PADDING}
+                  transitionKey={isPlaybackActive ? undefined : liveReturnTrigger}
                 />
 
-                {/* Bottom Address Pill */}
-                <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 backdrop-blur-md text-xs">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <MapPin className="size-3.5 shrink-0 text-primary" />
-                    <ReverseAddress
-                      latitude={telemetry.position.latitude}
-                      longitude={telemetry.position.longitude}
-                      className="truncate text-[11px] text-foreground/90"
-                    />
+                {/* Floating Lazy-Loaded Recent Trips Gadget */}
+                <RecentTripsGadget
+                  motorcycleId={motorcycleId}
+                  activeTripId={activeTrip?.id ?? null}
+                  isStreaming={playbackStatus === "streaming"}
+                  onSelectTrip={handleSelectRecentTrip}
+                />
+
+                {/* Trip Playback Visual Indicator + Insights Popup */}
+                {activeTrip && (
+                  <TripPlaybackOverlay
+                    trip={activeTrip}
+                    points={playbackPoints}
+                    status={playbackStatus}
+                    progress={playbackProgress}
+                    errorMessage={playbackError}
+                    showInsights={showTripInsights}
+                    onToggleInsights={setShowTripInsights}
+                    onReplay={handleReplayActiveTrip}
+                    onExit={stopTripPlayback}
+                  />
+                )}
+
+                {/* Bottom Address Pill (hidden during trip playback to keep map uncluttered) */}
+                {!isPlaybackActive && (
+                  <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 backdrop-blur-md text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <MapPin className="size-3.5 shrink-0 text-primary" />
+                      <ReverseAddress
+                        latitude={telemetry.position.latitude}
+                        longitude={telemetry.position.longitude}
+                        className="truncate text-[11px] text-foreground/90"
+                      />
+                    </div>
+                    {lastCommunication && (
+                      <span className="text-[11px] text-muted-foreground">
+                        Última comunicação:{" "}
+                        <strong className="text-foreground">
+                          {lastCommunication}
+                        </strong>
+                      </span>
+                    )}
                   </div>
-                  {lastCommunication && (
-                    <span className="text-[11px] text-muted-foreground">
-                      Última comunicação:{" "}
-                      <strong className="text-foreground">
-                        {lastCommunication}
-                      </strong>
-                    </span>
-                  )}
-                </div>
+                )}
               </>
             )}
           </div>

@@ -32,6 +32,16 @@ export interface GoogleMapViewProps {
   transitionKey?: string | number;
   /** Contador incremental para disparar animação momentânea do Pin + varredura de radar. */
   radarScanTrigger?: number;
+  /** Se false, impede panTo automático quando `position` muda (útil após fitBounds de trajeto). */
+  followPosition?: boolean;
+  /** Pontos para enquadrar o trajeto completo no mapa quando `fitBoundsTrigger` muda. */
+  fitBoundsPoints?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
+  /** Contador incremental para disparar `fitBounds` nos pontos de `fitBoundsPoints`. */
+  fitBoundsTrigger?: number;
+  /** Padding opcional (px ou objeto top/right/bottom/left) aplicado ao `fitBounds`. */
+  fitBoundsPadding?: number | { top?: number; right?: number; bottom?: number; left?: number };
+  /** Cor customizada da polilinha da trilha (padrão #ef251b). */
+  polylineColor?: string;
   showCircle?: boolean;
   className?: string;
   onMapClick?: (coords: LatLngPoint) => void;
@@ -205,6 +215,11 @@ function GoogleMapViewInner({
   pinVisible = true,
   transitionKey,
   radarScanTrigger,
+  followPosition = true,
+  fitBoundsPoints = null,
+  fitBoundsTrigger,
+  fitBoundsPadding,
+  polylineColor = "#ef251b",
   showCircle = false,
   className,
   onMapClick,
@@ -230,6 +245,7 @@ function GoogleMapViewInner({
   const pendingSwitchAnimRef = useRef(false);
   const prevTransitionKeyRef = useRef<string | number | undefined>(transitionKey);
   const prevRadarTriggerRef = useRef<number | undefined>(radarScanTrigger);
+  const prevFitBoundsTriggerRef = useRef<number | undefined>(fitBoundsTrigger);
 
   const onMapClickRef = useRef(onMapClick);
   const initialPropsRef = useRef({ position, zoom, interactive });
@@ -614,7 +630,7 @@ function GoogleMapViewInner({
     }
 
     // Atualização contínua do mesmo veículo: segue suavemente apenas se não houver voo em curso
-    if (!cameraRafRef.current) {
+    if (followPosition && !cameraRafRef.current) {
       map.panTo(targetLatLng);
     }
   }, [
@@ -628,14 +644,71 @@ function GoogleMapViewInner({
     pinVisible,
     transitionKey,
     radarScanTrigger,
+    followPosition,
     showCircle,
     zoom,
   ]);
+
+  // Enquadra o trajeto completo no mapa quando `fitBoundsTrigger` é incrementado
+  useEffect(() => {
+    const map = googleMapInstance.current;
+    if (
+      !mapReady ||
+      !map ||
+      typeof google === "undefined" ||
+      !google.maps ||
+      fitBoundsTrigger === undefined ||
+      fitBoundsTrigger === prevFitBoundsTriggerRef.current
+    ) {
+      return;
+    }
+
+    prevFitBoundsTriggerRef.current = fitBoundsTrigger;
+
+    const validPoints = (fitBoundsPoints ?? []).filter((p) =>
+      isValidCoordinate(p.latitude, p.longitude),
+    );
+    if (validPoints.length === 0) return;
+
+    if (cameraRafRef.current) {
+      cancelAnimationFrame(cameraRafRef.current);
+      cameraRafRef.current = 0;
+    }
+
+    if (validPoints.length === 1) {
+      map.panTo({ lat: validPoints[0].latitude, lng: validPoints[0].longitude });
+      map.setZoom(16);
+      return;
+    }
+
+    const bounds = new google.maps.LatLngBounds();
+    for (const pt of validPoints) {
+      bounds.extend({ lat: pt.latitude, lng: pt.longitude });
+    }
+
+    map.fitBounds(
+      bounds,
+      fitBoundsPadding ?? { top: 72, right: 48, bottom: 150, left: 48 },
+    );
+
+    const idleListener = google.maps.event.addListenerOnce(map, "idle", () => {
+      const currentZoom = map.getZoom();
+      if (currentZoom !== undefined && currentZoom > 17) {
+        map.setZoom(17);
+      }
+    });
+
+    return () => {
+      idleListener.remove();
+    };
+  }, [mapReady, fitBoundsTrigger, fitBoundsPoints, fitBoundsPadding]);
 
   // Atualiza trilha de histórico de forma isolada
   useEffect(() => {
     const polyline = polylineInstance.current;
     if (!mapReady || !polyline) return;
+
+    polyline.setOptions({ strokeColor: polylineColor });
 
     if (history.length === 0) {
       polyline.setPath([]);
@@ -647,7 +720,7 @@ function GoogleMapViewInner({
         .filter((p) => isValidCoordinate(p.latitude, p.longitude))
         .map((p) => ({ lat: p.latitude, lng: p.longitude })),
     );
-  }, [mapReady, history]);
+  }, [mapReady, history, polylineColor]);
 
   // Atualiza pino de origem (histórico de rotas)
   const hasOriginProp = originPosition !== null;

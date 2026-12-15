@@ -140,3 +140,138 @@ export function computeCumulativeDistances(points: TripPoint[]): number[] {
 export function formatCoordinatePair(lat: number, lon: number, decimals = 6): string {
   return `${lat.toFixed(decimals)}, ${lon.toFixed(decimals)}`;
 }
+
+/**
+ * Formats a trip timestamp as compact relative time for floating map pills:
+ * - < 1 min: "Agora"
+ * - < 60 min: "Há 23min"
+ * - Same day (>= 60 min): "Há 3h"
+ * - Yesterday: "Ontem, 17:59"
+ * - 2+ days ago: "Há 13 dias"
+ */
+export function formatRelativeTripTime(isoDate: string, now = new Date()): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return "--";
+
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const diffMins = Math.floor(diffMs / 60_000);
+
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const targetDay = startOfDay(date).getTime();
+  const today = startOfDay(now).getTime();
+  const diffDays = Math.round((today - targetDay) / (24 * 60 * 60 * 1000));
+
+  if (diffDays <= 0) {
+    if (diffMins < 1) return "Agora";
+    if (diffMins < 60) return `Há ${diffMins}min`;
+    const diffHours = Math.floor(diffMins / 60);
+    return `Há ${diffHours}h`;
+  }
+
+  if (diffDays === 1) {
+    return `Ontem, ${formatTimeShort(isoDate)}`;
+  }
+
+  return `Há ${diffDays} dias`;
+}
+
+/**
+ * Compact distance label for floating badges (e.g. "3.4km" or "650m").
+ */
+export function formatCompactDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) return "0m";
+  if (meters < 1000) return `${Math.round(meters)}m`;
+  const km = meters / 1000;
+  return `${km.toFixed(1)}km`;
+}
+
+export interface TripInsightsSummary {
+  distanceMeters: number;
+  durationSeconds: number;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  pointCount: number;
+  startedAt: string;
+  endedAt: string;
+}
+
+/**
+ * Computes reliable trip insights from trip metadata with fallback to streamed points.
+ */
+export function computeTripInsights(
+  trip: TripItem | null,
+  points: ReadonlyArray<TripPoint>,
+): TripInsightsSummary {
+  const validPoints = points.filter((p) => isValidCoordinate(p.latitude, p.longitude));
+
+  let computedDistance = 0;
+  for (let i = 1; i < validPoints.length; i++) {
+    computedDistance += calculateDistanceMeters(
+      validPoints[i - 1].latitude,
+      validPoints[i - 1].longitude,
+      validPoints[i].latitude,
+      validPoints[i].longitude,
+    );
+  }
+
+  const startedAt = trip?.started_at || validPoints[0]?.timestamp || "";
+  const endedAt =
+    trip?.ended_at || validPoints[validPoints.length - 1]?.timestamp || startedAt;
+
+  let computedDuration = 0;
+  if (startedAt && endedAt) {
+    const startMs = new Date(startedAt).getTime();
+    const endMs = new Date(endedAt).getTime();
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
+      computedDuration = Math.round((endMs - startMs) / 1000);
+    }
+  }
+
+  const speeds = validPoints
+    .map((p) => p.speed)
+    .filter((s): s is number => Number.isFinite(s) && s >= 0);
+  const movingSpeeds = speeds.filter((s) => s > 0);
+
+  const computedMaxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
+  const computedAvgFromPoints =
+    movingSpeeds.length > 0
+      ? movingSpeeds.reduce((sum, s) => sum + s, 0) / movingSpeeds.length
+      : 0;
+
+  const distanceMeters =
+    trip && Number.isFinite(trip.distance_meters) && trip.distance_meters > 0
+      ? trip.distance_meters
+      : computedDistance;
+
+  const durationSeconds =
+    trip && Number.isFinite(trip.duration_seconds) && trip.duration_seconds > 0
+      ? trip.duration_seconds
+      : computedDuration;
+
+  const computedAvgFromDist =
+    distanceMeters > 0 && durationSeconds > 0
+      ? (distanceMeters / 1000) / (durationSeconds / 3600)
+      : 0;
+
+  const avgSpeedKmh =
+    trip && Number.isFinite(trip.avg_speed) && trip.avg_speed > 0
+      ? trip.avg_speed
+      : computedAvgFromPoints > 0
+        ? computedAvgFromPoints
+        : computedAvgFromDist;
+
+  const maxSpeedKmh =
+    trip && Number.isFinite(trip.max_speed) && trip.max_speed > 0
+      ? trip.max_speed
+      : computedMaxSpeed;
+
+  return {
+    distanceMeters,
+    durationSeconds,
+    avgSpeedKmh,
+    maxSpeedKmh,
+    pointCount: validPoints.length || trip?.point_count || 0,
+    startedAt,
+    endedAt,
+  };
+}
