@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  AlertTriangle,
   BatteryCharging,
   Lock,
   MapPinOff,
@@ -260,6 +261,16 @@ export default function DashboardPage() {
       ? locationState.data.device.ignition
       : locationState.data.motion?.speed != null && locationState.data.motion.speed > 0);
 
+  const activeCommunicationFailure = useMemo(() => {
+    if (!isFleetUser) return null;
+    const candidate =
+      (locationState.status === "ok" ? locationState.data.communication_failure : null) ??
+      (motorcycle?.id ? fleetTelemetryById[motorcycle.id]?.communication_failure : null) ??
+      motorcycle?.communication_failure ??
+      null;
+    return candidate && candidate.detected ? candidate : null;
+  }, [isFleetUser, locationState, motorcycle, fleetTelemetryById]);
+
   const liveLat = locationState.status === "ok" ? locationState.data.position.latitude : undefined;
   const liveLng = locationState.status === "ok" ? locationState.data.position.longitude : undefined;
   const hasLiveCoords = isValidCoordinate(liveLat, liveLng);
@@ -473,18 +484,38 @@ export default function DashboardPage() {
 
             <div className="py-1">
               <div className="flex items-center gap-2">
-                <Zap className={`size-4 ${isIgnitionOn ? "text-emerald-400" : "text-amber-400"}`} />
+                {activeCommunicationFailure ? (
+                  <AlertTriangle className="size-4 text-amber-400" />
+                ) : (
+                  <Zap className={`size-4 ${isIgnitionOn ? "text-emerald-400" : "text-amber-400"}`} />
+                )}
                 <span className="text-xs font-medium text-muted-foreground">Ignição</span>
               </div>
               <p
                 className={`mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight ${
-                  isIgnitionOn ? "text-emerald-400" : "text-amber-400"
+                  activeCommunicationFailure
+                    ? "text-amber-400"
+                    : isIgnitionOn
+                      ? "text-emerald-400"
+                      : "text-amber-400"
                 }`}
               >
-                {isLoading ? "..." : hasVehicle ? (isIgnitionOn ? "Ligada" : "Desligada") : "--"}
+                {isLoading
+                  ? "..."
+                  : hasVehicle
+                    ? activeCommunicationFailure
+                      ? "Sem sinal"
+                      : isIgnitionOn
+                        ? "Ligada"
+                        : "Desligada"
+                    : "--"}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {activeAnchor ? "Âncora virtual armada (60m)" : `${activeFenceCount} cercas ativas`}
+                {activeCommunicationFailure
+                  ? "Falha de comunicação (pós-chave/sinal)"
+                  : activeAnchor
+                    ? "Âncora virtual armada (60m)"
+                    : `${activeFenceCount} cercas ativas`}
               </p>
             </div>
 
@@ -503,6 +534,41 @@ export default function DashboardPage() {
               </p>
             </div>
           </div>
+
+          {/* Admin/Manager Internal Diagnostic Banner for Stale Ignition Communication Failure */}
+          {isFleetUser && activeCommunicationFailure && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-400" />
+                  <span className="text-xs font-bold text-amber-200">
+                    Indicador de Falha de Comunicação
+                  </span>
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                    {activeCommunicationFailure.severity === "critical" ? "Crítico" : "Atenção"}
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-amber-200/90">
+                  {activeCommunicationFailure.message}
+                </span>
+              </div>
+              {activeCommunicationFailure.possible_causes?.length > 0 && (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-[11px] text-amber-100/85">
+                  {activeCommunicationFailure.possible_causes.map((cause, idx) => (
+                    <div
+                      key={cause.code}
+                      className="flex items-start gap-1.5 rounded-lg bg-background/40 px-2.5 py-1.5"
+                    >
+                      <span className="font-mono text-[10px] font-bold text-amber-400">
+                        {idx + 1}.
+                      </span>
+                      <span>{cause.description}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Protection Action Bar (Directly integrated above the map) */}
           {hasVehicle && motorcycle?.id && (

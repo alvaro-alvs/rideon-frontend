@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   Cpu,
@@ -36,12 +37,13 @@ interface MenuPosition {
   openUpward: boolean;
 }
 
-type IgnitionFilter = "all" | "on" | "off";
+type IgnitionFilter = "all" | "on" | "off" | "comm_failure";
 
 export interface FleetVehicleComboboxProps {
   vehicles: RankedFleetVehicle[];
   selectedVehicleId: string | null;
   onSelect: (vehicleId: string) => void;
+  showDiagnostics?: boolean;
   className?: string;
 }
 
@@ -99,6 +101,7 @@ export function FleetVehicleCombobox({
   vehicles,
   selectedVehicleId,
   onSelect,
+  showDiagnostics = false,
   className = "",
 }: FleetVehicleComboboxProps) {
   const { branding } = useTenant();
@@ -126,10 +129,21 @@ export function FleetVehicleCombobox({
     [vehicles],
   );
 
+  const failureCount = useMemo(
+    () =>
+      showDiagnostics
+        ? vehicles.filter((v) => v.hasCommunicationFailure).length
+        : 0,
+    [vehicles, showDiagnostics],
+  );
+
   const filtered = useMemo(() => {
     return vehicles.filter((item) => {
       if (ignitionFilter === "on" && !item.isIgnitionOn) return false;
-      if (ignitionFilter === "off" && item.isIgnitionOn) return false;
+      if (ignitionFilter === "off" && (item.isIgnitionOn || item.hasCommunicationFailure))
+        return false;
+      if (ignitionFilter === "comm_failure" && !item.hasCommunicationFailure)
+        return false;
       return matchesVehicleQuery(item, query);
     });
   }, [vehicles, query, ignitionFilter]);
@@ -311,6 +325,12 @@ export function FleetVehicleCombobox({
               <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
               {runningCount} ligado{runningCount === 1 ? "" : "s"}
             </span>
+            {showDiagnostics && failureCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                <AlertTriangle className="size-2.5" />
+                {failureCount}
+              </span>
+            )}
           </div>
         </div>
 
@@ -347,13 +367,24 @@ export function FleetVehicleCombobox({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
-                  { id: "all", label: `Todos (${vehicles.length})` },
-                  { id: "on", label: `Ligados (${runningCount})` },
-                  { id: "off", label: `Desligados (${vehicles.length - runningCount})` },
-                ] as const
+                  { id: "all" as const, label: `Todos (${vehicles.length})` },
+                  { id: "on" as const, label: `Ligados (${runningCount})` },
+                  ...(showDiagnostics && failureCount > 0
+                    ? [
+                        {
+                          id: "comm_failure" as const,
+                          label: `Falha com. (${failureCount})`,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "off" as const,
+                    label: `Desligados (${Math.max(0, vehicles.length - runningCount - failureCount)})`,
+                  },
+                ]
               ).map((tab) => {
                 const active = ignitionFilter === tab.id;
                 return (
@@ -368,7 +399,9 @@ export function FleetVehicleCombobox({
                       active
                         ? tab.id === "on"
                           ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                          : "bg-primary/20 text-foreground ring-1 ring-primary/40"
+                          : tab.id === "comm_failure"
+                            ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                            : "bg-primary/20 text-foreground ring-1 ring-primary/40"
                         : "bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground"
                     }`}
                   >
@@ -377,7 +410,7 @@ export function FleetVehicleCombobox({
                 );
               })}
             </div>
-            <span className="text-[10px] font-medium text-muted-foreground">
+            <span className="shrink-0 text-[10px] font-medium text-muted-foreground">
               {filtered.length} resultado{filtered.length === 1 ? "" : "s"}
             </span>
           </div>
@@ -423,24 +456,32 @@ export function FleetVehicleCombobox({
                     {/* Mini Mercosul Plate */}
                     <div
                       className={`inline-flex w-[82px] shrink-0 flex-col overflow-hidden rounded-md border text-center transition-colors ${
-                        item.isIgnitionOn
-                          ? "border-emerald-400/70 bg-gradient-to-b from-emerald-950/90 to-emerald-900/60 shadow-[0_0_10px_-2px_rgba(16,185,129,0.5)]"
-                          : "border-border/80 bg-neutral-950"
+                        item.hasCommunicationFailure
+                          ? "border-amber-400/75 bg-gradient-to-b from-amber-950/90 to-amber-900/60 shadow-[0_0_10px_-2px_rgba(245,158,11,0.5)]"
+                          : item.isIgnitionOn
+                            ? "border-emerald-400/70 bg-gradient-to-b from-emerald-950/90 to-emerald-900/60 shadow-[0_0_10px_-2px_rgba(16,185,129,0.5)]"
+                            : "border-border/80 bg-neutral-950"
                       }`}
                     >
                       <div className="flex items-center justify-between bg-[#003399] px-1.5 py-[1px] text-[6px] font-black tracking-wider text-white">
                         <span>BR</span>
                         <span
                           className={`size-1.5 rounded-full ${
-                            item.isIgnitionOn
-                              ? "bg-emerald-400 animate-pulse"
-                              : "bg-white/30"
+                            item.hasCommunicationFailure
+                              ? "bg-amber-400 animate-pulse"
+                              : item.isIgnitionOn
+                                ? "bg-emerald-400 animate-pulse"
+                                : "bg-white/30"
                           }`}
                         />
                       </div>
                       <span
                         className={`px-1 py-0.5 font-mono text-[10px] font-black tracking-wider ${
-                          item.isIgnitionOn ? "text-emerald-200" : "text-foreground"
+                          item.hasCommunicationFailure
+                            ? "text-amber-200"
+                            : item.isIgnitionOn
+                              ? "text-emerald-200"
+                              : "text-foreground"
                         }`}
                       >
                         {item.plate}
@@ -453,12 +494,17 @@ export function FleetVehicleCombobox({
                         <span className="truncate text-xs font-bold text-foreground">
                           {item.displayName}
                         </span>
-                        {item.isIgnitionOn && (
+                        {item.hasCommunicationFailure ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                            <AlertTriangle className="size-2.5" />
+                            Falha com.
+                          </span>
+                        ) : item.isIgnitionOn ? (
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
                             <Power className="size-2.5" />
                             {item.isMoving ? `${Math.round(item.speed)} km/h` : "Ligado"}
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-muted-foreground">
@@ -540,9 +586,11 @@ export function FleetVehicleCombobox({
                   </span>
                   <span
                     className={`shrink-0 rounded px-1.5 py-[1px] font-mono text-[10px] font-bold ${
-                      selected.isIgnitionOn
-                        ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                        : "bg-secondary text-muted-foreground"
+                      selected.hasCommunicationFailure
+                        ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                        : selected.isIgnitionOn
+                          ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                          : "bg-secondary text-muted-foreground"
                     }`}
                   >
                     {selected.plate}

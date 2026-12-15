@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -9,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   BatteryCharging,
   ChevronDown,
   ChevronUp,
@@ -50,7 +52,7 @@ export interface FleetVehicleSelectorProps {
   isFleetUser?: boolean;
 }
 
-function MercosulPlatePill({
+const MercosulPlatePill = memo(function MercosulPlatePill({
   item,
   rank,
   isSelected,
@@ -61,35 +63,47 @@ function MercosulPlatePill({
   item: RankedFleetVehicle;
   rank: number;
   isSelected: boolean;
-  onSelect: () => void;
+  onSelect: (vehicleId: string) => void;
   onHoverStart: (item: RankedFleetVehicle, el: HTMLButtonElement) => void;
   onHoverEnd: () => void;
 }) {
   const btnRef = useRef<HTMLButtonElement>(null);
 
-  const handleEnter = () => {
+  const handleEnter = useCallback(() => {
     if (btnRef.current) {
       onHoverStart(item, btnRef.current);
     }
-  };
+  }, [item, onHoverStart]);
+
+  const handleClick = useCallback(() => {
+    if (item.vehicle.id) {
+      onSelect(item.vehicle.id);
+    }
+  }, [item.vehicle.id, onSelect]);
 
   return (
     <button
       ref={btnRef}
       type="button"
-      onClick={onSelect}
+      onClick={handleClick}
       onMouseEnter={handleEnter}
       onMouseLeave={onHoverEnd}
       onFocus={handleEnter}
       onBlur={onHoverEnd}
       aria-pressed={isSelected}
       aria-label={`${item.displayName}, placa ${item.plate}, ${
-        item.isIgnitionOn ? "ligado" : "desligado"
+        item.hasCommunicationFailure
+          ? "falha de comunicação"
+          : item.isIgnitionOn
+            ? "ligado"
+            : "desligado"
       }, pontuação ${item.score}`}
-      className={`group relative flex w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-all duration-200 cursor-pointer focus:outline-none ${
-        item.isIgnitionOn
-          ? "border-emerald-400/75 bg-gradient-to-b from-emerald-500/[0.22] via-emerald-950/75 to-emerald-950/95 shadow-[0_0_20px_-6px_rgba(16,185,129,0.65)] hover:border-emerald-300 hover:shadow-[0_0_24px_-4px_rgba(16,185,129,0.8)]"
-          : "border-border/85 bg-gradient-to-b from-neutral-900/95 to-neutral-950 hover:border-neutral-600 hover:bg-neutral-900"
+      className={`group relative flex w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-[transform,border-color,background-color] duration-150 cursor-pointer focus:outline-none ${
+        item.hasCommunicationFailure
+          ? "border-amber-400/65 bg-gradient-to-b from-amber-500/[0.20] via-amber-950/75 to-amber-950/95 hover:border-amber-300"
+          : item.isIgnitionOn
+            ? "border-emerald-400/65 bg-gradient-to-b from-emerald-500/[0.20] via-emerald-950/75 to-emerald-950/95 hover:border-emerald-300"
+            : "border-border/85 bg-gradient-to-b from-neutral-900/95 to-neutral-950 hover:border-neutral-600 hover:bg-neutral-900"
       } ${
         isSelected
           ? "ring-2 ring-primary ring-offset-2 ring-offset-card scale-[1.02] z-10"
@@ -99,9 +113,11 @@ function MercosulPlatePill({
       {/* Mercosul Top Blue Strip */}
       <div
         className={`flex w-full items-center justify-between px-2 py-[3px] text-white ${
-          item.isIgnitionOn
-            ? "bg-gradient-to-r from-[#003399] via-[#0044bb] to-[#047857]"
-            : "bg-[#003399]"
+          item.hasCommunicationFailure
+            ? "bg-gradient-to-r from-[#003399] via-[#0044bb] to-[#b45309]"
+            : item.isIgnitionOn
+              ? "bg-gradient-to-r from-[#003399] via-[#0044bb] to-[#047857]"
+              : "bg-[#003399]"
         }`}
       >
         <span className="text-[7px] font-black tracking-[0.14em] uppercase opacity-90">
@@ -109,10 +125,15 @@ function MercosulPlatePill({
         </span>
 
         <span className="flex items-center gap-1">
-          {item.isIgnitionOn ? (
+          {item.hasCommunicationFailure ? (
+            <>
+              <AlertTriangle className="size-2.5 text-amber-300" />
+              <span className="size-1.5 rounded-full bg-amber-300" />
+            </>
+          ) : item.isIgnitionOn ? (
             <>
               <Zap className="size-2.5 text-emerald-300 fill-emerald-300" />
-              <span className="size-1.5 rounded-full bg-emerald-300 animate-pulse" />
+              <span className="size-1.5 rounded-full bg-emerald-300" />
             </>
           ) : (
             <span className="font-mono text-[8px] font-bold text-white/70">
@@ -123,60 +144,58 @@ function MercosulPlatePill({
       </div>
 
       {/* Mercosul Plate Body */}
-      <div className="relative flex flex-col px-2.5 py-2">
-        {/* Subtle live emerald glow backdrop when ignition is ON */}
-        {item.isIgnitionOn && (
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.22),transparent_72%)]" />
-        )}
-
-        <div className="relative flex items-center justify-between gap-1">
+      <div className="flex flex-col px-2.5 py-2">
+        <div className="flex items-center justify-between gap-1">
           <span
             className={`font-mono text-[13px] font-black tracking-[0.12em] leading-none ${
-              item.isIgnitionOn ? "text-emerald-100" : "text-foreground"
+              item.hasCommunicationFailure
+                ? "text-amber-100"
+                : item.isIgnitionOn
+                  ? "text-emerald-100"
+                  : "text-foreground"
             }`}
           >
             {item.plate}
           </span>
           <span
             className={`rounded px-1 py-[1px] font-mono text-[9px] font-bold leading-tight ${
-              item.isIgnitionOn
-                ? "bg-emerald-400/20 text-emerald-200"
-                : "bg-white/5 text-muted-foreground"
+              item.hasCommunicationFailure
+                ? "bg-amber-400/20 text-amber-200"
+                : item.isIgnitionOn
+                  ? "bg-emerald-400/20 text-emerald-200"
+                  : "bg-white/5 text-muted-foreground"
             }`}
           >
             {item.score}
           </span>
         </div>
 
-        <div className="relative mt-1 flex items-center justify-between gap-1">
+        <div className="mt-1 flex items-center justify-between gap-1">
           <span
             className={`truncate text-[10px] font-semibold leading-tight ${
-              item.isIgnitionOn ? "text-emerald-200/90" : "text-muted-foreground"
+              item.hasCommunicationFailure
+                ? "text-amber-200/90"
+                : item.isIgnitionOn
+                  ? "text-emerald-200/90"
+                  : "text-muted-foreground"
             }`}
           >
             {item.displayName}
           </span>
-          {item.isIgnitionOn && item.isMoving && (
+          {item.hasCommunicationFailure ? (
+            <span className="shrink-0 text-[9px] font-bold text-amber-300">
+              Sem sinal
+            </span>
+          ) : item.isIgnitionOn && item.isMoving ? (
             <span className="shrink-0 font-mono text-[9px] font-bold text-emerald-300">
               {Math.round(item.speed)}km/h
             </span>
-          )}
+          ) : null}
         </div>
       </div>
-
-      {/* Bottom accent bar */}
-      <div
-        className={`h-[2px] w-full ${
-          item.isIgnitionOn
-            ? "bg-gradient-to-r from-emerald-500/40 via-emerald-400 to-emerald-500/40"
-            : isSelected
-              ? "bg-gradient-to-r from-primary/40 via-primary to-primary/40"
-              : "bg-white/[0.04]"
-        }`}
-      />
     </button>
   );
-}
+});
 
 function VehicleHoverTooltip({ tooltip }: { tooltip: TooltipState }) {
   const { item, top, left, placement } = tooltip;
@@ -216,19 +235,47 @@ function VehicleHoverTooltip({ tooltip }: { tooltip: TooltipState }) {
 
         <span
           className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-            item.isIgnitionOn
-              ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-              : "border border-border bg-secondary/80 text-muted-foreground"
+            item.hasCommunicationFailure
+              ? "border border-amber-500/45 bg-amber-500/15 text-amber-300"
+              : item.isIgnitionOn
+                ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border border-border bg-secondary/80 text-muted-foreground"
           }`}
         >
-          <Power className="size-2.5" />
-          {item.isIgnitionOn
-            ? item.isMoving
-              ? "Em movimento"
-              : "Ligado"
-            : "Desligado"}
+          {item.hasCommunicationFailure ? (
+            <>
+              <AlertTriangle className="size-2.5" />
+              Falha de comunicação
+            </>
+          ) : (
+            <>
+              <Power className="size-2.5" />
+              {item.isIgnitionOn
+                ? item.isMoving
+                  ? "Em movimento"
+                  : "Ligado"
+                : "Desligado"}
+            </>
+          )}
         </span>
       </div>
+
+      {/* Communication Failure Diagnostic (Admins & Managers only) */}
+      {item.hasCommunicationFailure && item.communicationFailure && (
+        <div className="mt-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 space-y-1.5">
+          <div className="flex items-start gap-1.5 text-[10px] font-semibold text-amber-200 leading-snug">
+            <AlertTriangle className="size-3.5 shrink-0 text-amber-400 mt-0.5" />
+            <span>{item.communicationFailure.message}</span>
+          </div>
+          {item.communicationFailure.possible_causes?.length > 0 && (
+            <ul className="space-y-0.5 pl-4 list-disc text-[9.5px] text-amber-200/80 leading-snug">
+              {item.communicationFailure.possible_causes.map((cause) => (
+                <li key={cause.code}>{cause.description}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Score Progress Bar */}
       <div className="mt-2.5 rounded-xl border border-border/60 bg-background/60 px-2.5 py-2">
@@ -339,13 +386,38 @@ export function FleetVehicleSelector({
         telemetryById,
         selectedVehicleId,
         activeTelemetry,
+        isFleetUser,
       ),
-    [motorcycles, telemetryById, selectedVehicleId, activeTelemetry],
+    [motorcycles, telemetryById, selectedVehicleId, activeTelemetry, isFleetUser],
+  );
+
+  const rankById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < rankedVehicles.length; i += 1) {
+      map.set(rankedVehicles[i].id, i + 1);
+    }
+    return map;
+  }, [rankedVehicles]);
+
+  const handleSelectPlate = useCallback(
+    (vehicleId: string) => {
+      setTooltip(null);
+      onSelectVehicle(vehicleId);
+    },
+    [onSelectVehicle],
   );
 
   const runningCount = useMemo(
     () => rankedVehicles.filter((v) => v.isIgnitionOn).length,
     [rankedVehicles],
+  );
+
+  const failureCount = useMemo(
+    () =>
+      isFleetUser
+        ? rankedVehicles.filter((v) => v.hasCommunicationFailure).length
+        : 0,
+    [rankedVehicles, isFleetUser],
   );
 
   // Mantém a seção organizada: exibe os top N por pontuação (e garante o selecionado visível)
@@ -432,6 +504,13 @@ export function FleetVehicleSelector({
               {runningCount} ligado{runningCount === 1 ? "" : "s"} agora
             </span>
 
+            {isFleetUser && failureCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                <AlertTriangle className="size-2.5" />
+                {failureCount} falha{failureCount === 1 ? "" : "s"} de comunicação
+              </span>
+            )}
+
             <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-secondary/70 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               <Sparkles className="size-2.5 text-primary" />
               Ordem por pontuação
@@ -439,7 +518,9 @@ export function FleetVehicleSelector({
           </div>
 
           <p className="text-[11px] text-muted-foreground">
-            Placas com fundo verde estão com ignição ligada. Passe o mouse para detalhes.
+            {isFleetUser
+              ? "Placas verdes indicam ignição ligada; âmbar sinaliza falha de comunicação. Passe o mouse para detalhes."
+              : "Placas com fundo verde estão com ignição ligada. Passe o mouse para detalhes."}
           </p>
         </div>
 
@@ -448,6 +529,7 @@ export function FleetVehicleSelector({
           vehicles={rankedVehicles}
           selectedVehicleId={selectedVehicleId}
           onSelect={onSelectVehicle}
+          showDiagnostics={isFleetUser}
           className="w-full lg:w-[370px] xl:w-[410px] shrink-0"
         />
       </div>
@@ -455,7 +537,7 @@ export function FleetVehicleSelector({
       {/* Mercosul Plate Pills ordered by score */}
       <div className="flex flex-wrap items-stretch gap-2.5">
         {visibleVehicles.map((item) => {
-          const rankIndex = rankedVehicles.findIndex((v) => v.id === item.id) + 1;
+          const rankIndex = rankById.get(item.id) ?? 1;
           const isSelected = item.id === (selectedVehicleId ?? "");
           return (
             <MercosulPlatePill
@@ -463,12 +545,7 @@ export function FleetVehicleSelector({
               item={item}
               rank={rankIndex}
               isSelected={isSelected}
-              onSelect={() => {
-                setTooltip(null);
-                if (item.vehicle.id) {
-                  onSelectVehicle(item.vehicle.id);
-                }
-              }}
+              onSelect={handleSelectPlate}
               onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
             />

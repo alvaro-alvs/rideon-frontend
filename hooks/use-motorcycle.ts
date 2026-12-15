@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { CommunicationFailure } from "@/lib/types/communication";
 
 export type Motorcycle = {
   id?: string;
@@ -30,6 +31,7 @@ export type Motorcycle = {
     speed?: number;
     timestamp: string;
   } | null;
+  communication_failure?: CommunicationFailure | null;
 };
 
 export type UseMotorcycleResult = {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { TelemetryPoint } from "@/app/dashboard/components/live-telemetry-modal";
+import type { CommunicationFailure } from "@/lib/types/communication";
 
 export type LocationState =
   | { status: "idle" }
@@ -136,6 +137,10 @@ export function useMotorcycleLocation(
           | { battery?: number; signal?: number; ignition?: boolean }
           | undefined;
 
+        const communicationFailure = raw.communication_failure as
+          | CommunicationFailure
+          | undefined;
+
         const point: TelemetryPoint = {
           motorcycle_id: (raw.motorcycle_id as string) ?? undefined,
           timestamp: (raw.timestamp as string) ?? undefined,
@@ -155,6 +160,7 @@ export function useMotorcycleLocation(
           device: device
             ? { battery: device.battery, signal: device.signal, ignition: device.ignition }
             : undefined,
+          communication_failure: communicationFailure ?? null,
         };
 
         setCachedLocation(motorcycleId!, point);

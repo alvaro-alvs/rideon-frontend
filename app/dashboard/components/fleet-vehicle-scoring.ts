@@ -1,6 +1,7 @@
 import type { Motorcycle } from "@/hooks/use-motorcycle";
 import type { FleetVehicleTelemetry } from "@/hooks/use-fleet-telemetry";
 import type { TelemetryPoint } from "@/app/dashboard/components/live-telemetry-modal";
+import type { CommunicationFailure } from "@/lib/types/communication";
 import { formatVehicleDisplayName, formatVehicleModel } from "@/lib/vehicle-display";
 import { isValidCoordinate } from "@/lib/geo";
 
@@ -15,6 +16,9 @@ export interface RankedFleetVehicle {
   imei: string;
   score: number;
   isIgnitionOn: boolean;
+  reportedIgnitionOn: boolean;
+  hasCommunicationFailure: boolean;
+  communicationFailure: CommunicationFailure | null;
   isMoving: boolean;
   isOnline: boolean;
   speed: number;
@@ -43,6 +47,7 @@ export function rankFleetVehicles(
   telemetryById: Record<string, FleetVehicleTelemetry>,
   activeVehicleId?: string | null,
   activeTelemetry?: TelemetryPoint | null,
+  includeDiagnostics: boolean = false,
   nowMs: number = Date.now(),
 ): RankedFleetVehicle[] {
   const ranked = motorcycles.map((vehicle): RankedFleetVehicle => {
@@ -66,8 +71,24 @@ export function rankFleetVehicles(
       : batch?.device?.ignition;
 
     const isMoving = speed > 2;
-    const isIgnitionOn =
+    const reportedIgnitionOn =
       liveIgnition != null ? Boolean(liveIgnition) : isMoving;
+
+    const rawFailure = includeDiagnostics
+      ? (isActiveMatch
+          ? activeTelemetry?.communication_failure
+          : batch?.communication_failure) ??
+        vehicle.communication_failure ??
+        null
+      : null;
+
+    const communicationFailure =
+      rawFailure && rawFailure.detected ? rawFailure : null;
+    const hasCommunicationFailure = Boolean(communicationFailure);
+
+    // Quando há falha de comunicação (ignição ligada mas sem comunicação recente),
+    // não marcamos o veículo como "ligado saudável" em verde.
+    const isIgnitionOn = reportedIgnitionOn && !hasCommunicationFailure;
 
     const liveBattery = isActiveMatch
       ? activeTelemetry?.device?.battery
@@ -105,14 +126,18 @@ export function rankFleetVehicles(
       Boolean(vehicle.has_position);
 
     // Pontuação 0–100:
-    // +40 Ignição ligada
-    // +20 Em movimento (> 2 km/h)
+    // +40 Ignição ligada (saudável) | +28 se ignição reportada mas com falha de comunicação
+    // +20 Em movimento (> 2 km/h, sem falha de comunicação)
     // +20 Online / sinal recente (≤5m: +20, ≤1h: +12, ≤24h: +5)
     // +10 Rastreador ativo (+5 se vinculado mas inativo)
     // +10 GPS válido (+5) e bateria saudável (+5)
     let score = 0;
-    if (isIgnitionOn) score += 40;
-    if (isMoving) score += 20;
+    if (isIgnitionOn) {
+      score += 40;
+      if (isMoving) score += 20;
+    } else if (hasCommunicationFailure) {
+      score += 28;
+    }
 
     if (isOnline) {
       score += 20;
@@ -150,7 +175,10 @@ export function rankFleetVehicles(
       imei: (vehicle.device?.serial_number ?? "").trim(),
       score: Math.min(100, Math.max(0, score)),
       isIgnitionOn,
-      isMoving,
+      reportedIgnitionOn,
+      hasCommunicationFailure,
+      communicationFailure,
+      isMoving: isMoving && !hasCommunicationFailure,
       isOnline,
       speed,
       battery,

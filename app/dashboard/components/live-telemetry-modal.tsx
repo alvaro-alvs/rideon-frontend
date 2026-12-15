@@ -32,6 +32,7 @@ import { isValidCoordinate } from "@/lib/geo";
 import { consumeNdjsonStream } from "@/lib/ndjson-stream";
 import type { TripItem, TripPoint } from "@/lib/trip-format";
 import type { GeofenceEventItem, GeofenceItem } from "@/lib/types/protection";
+import type { CommunicationFailure } from "@/lib/types/communication";
 import type { TripPlaybackStatus } from "./trip-playback-overlay";
 
 const RecentTripsGadget = dynamic(
@@ -82,6 +83,7 @@ export interface TelemetryPoint {
     signal?: number;
     ignition?: boolean;
   };
+  communication_failure?: CommunicationFailure | null;
 }
 
 const NEUTRAL_POSITION: TelemetryPoint = {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CommunicationFailure } from "@/lib/types/communication";
 
 export interface FleetVehicleTelemetry {
   motorcycle_id: string;
@@ -23,6 +24,7 @@ export interface FleetVehicleTelemetry {
     signal?: number;
     ignition?: boolean;
   };
+  communication_failure?: CommunicationFailure | null;
 }
 
 export interface UseFleetTelemetryOptions {
