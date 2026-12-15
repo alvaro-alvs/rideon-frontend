@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   BatteryCharging,
-  Bike,
   Lock,
   MapPinOff,
   Maximize2,
@@ -27,7 +26,9 @@ import { GoogleMapView } from "@/app/dashboard/components/google-map-view";
 import { CommandControlModal } from "@/app/dashboard/components/command-control-modal";
 import { ShareLinkModal } from "@/app/dashboard/components/share-link-modal";
 import { FirstLoginPasswordModal } from "@/app/dashboard/components/first-login-password-modal";
+import { FleetVehicleSelector } from "@/app/dashboard/components/fleet-vehicle-selector";
 import { useMotorcycleLocation } from "@/hooks/use-motorcycle-location";
+import { useFleetTelemetry } from "@/hooks/use-fleet-telemetry";
 import { useMotorcycle } from "@/hooks/use-motorcycle";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { formatVehicleDisplayName } from "@/lib/vehicle-display";
@@ -115,6 +116,14 @@ export default function DashboardPage() {
   const locationState = useMotorcycleLocation(motorcycle?.id, {
     pollIntervalMs: 12_000,
     enabled: !isMapModalOpen,
+  });
+
+  const {
+    telemetryById: fleetTelemetryById,
+    refresh: refreshFleetTelemetry,
+  } = useFleetTelemetry({
+    enabled: !isMapModalOpen && (isFleetUser || motorcycles.length > 1),
+    pollIntervalMs: 15_000,
   });
 
   const triggerRadarFeedback = useCallback(() => {
@@ -401,6 +410,7 @@ export default function DashboardPage() {
                 onClick={() => {
                   triggerRadarFeedback();
                   void refresh();
+                  void refreshFleetTelemetry();
                   void loadProtectionSummary(motorcycle?.id);
                 }}
                 disabled={isLoading}
@@ -421,38 +431,16 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Multi-Vehicle Plan Switcher */}
-          {isMultiVehiclePlan && (
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-                <Bike className="size-4 text-primary" />
-                Selecione o veículo para monitorar
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {motorcycles.map((bike) => {
-                  const isSelected = (bike.id ?? "") === (selectedVehicleId ?? "");
-                  const bikeName = formatVehicleDisplayName(bike);
-                  return (
-                    <button
-                      key={bike.id ?? bike.license_plate}
-                      type="button"
-                      onClick={() => bike.id && handleSelectVehicle(bike.id)}
-                      className={`inline-flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-left transition-all duration-200 cursor-pointer ${
-                        isSelected
-                          ? "bg-primary/15 text-foreground ring-1 ring-primary/60 shadow-sm shadow-primary/10"
-                          : "bg-background/50 text-muted-foreground hover:bg-background hover:text-foreground"
-                      }`}
-                    >
-                      <Bike className={`size-4 shrink-0 transition-transform duration-200 ${isSelected ? "text-primary scale-105" : "text-muted-foreground"}`} />
-                      <span className="text-xs font-semibold truncate">{bikeName}</span>
-                      <span className="font-mono text-[11px] font-semibold text-muted-foreground">
-                        {bike.license_plate || "--"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {/* Organized Fleet & Multi-Vehicle Selector (Score-ordered Mercosul Pills + Tenant Combobox) */}
+          {(isMultiVehiclePlan || (isFleetUser && hasVehicle)) && (
+            <FleetVehicleSelector
+              motorcycles={motorcycles}
+              telemetryById={fleetTelemetryById}
+              selectedVehicleId={selectedVehicleId}
+              activeTelemetry={locationState.status === "ok" ? locationState.data : null}
+              onSelectVehicle={handleSelectVehicle}
+              isFleetUser={isFleetUser}
+            />
           )}
 
           {/* Telemetry KPI Strip */}

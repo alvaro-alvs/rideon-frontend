@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 
 export type Motorcycle = {
   id?: string;
+  tenant_id?: string;
+  rider_id?: string;
+  rider_name?: string;
   brand?: string;
   model?: string;
   nickname?: string;
