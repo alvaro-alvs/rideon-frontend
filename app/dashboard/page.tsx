@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -22,12 +23,40 @@ import {
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
 import { ReverseAddress } from "@/app/components/reverse-address";
-import { LiveTelemetryModal } from "@/app/dashboard/components/live-telemetry-modal";
 import { GoogleMapView } from "@/app/dashboard/components/google-map-view";
-import { CommandControlModal } from "@/app/dashboard/components/command-control-modal";
-import { ShareLinkModal } from "@/app/dashboard/components/share-link-modal";
-import { FirstLoginPasswordModal } from "@/app/dashboard/components/first-login-password-modal";
 import { FleetVehicleSelector } from "@/app/dashboard/components/fleet-vehicle-selector";
+
+const LiveTelemetryModal = dynamic(
+  () =>
+    import("@/app/dashboard/components/live-telemetry-modal").then(
+      (mod) => mod.LiveTelemetryModal,
+    ),
+  { ssr: false },
+);
+
+const CommandControlModal = dynamic(
+  () =>
+    import("@/app/dashboard/components/command-control-modal").then(
+      (mod) => mod.CommandControlModal,
+    ),
+  { ssr: false },
+);
+
+const ShareLinkModal = dynamic(
+  () =>
+    import("@/app/dashboard/components/share-link-modal").then(
+      (mod) => mod.ShareLinkModal,
+    ),
+  { ssr: false },
+);
+
+const FirstLoginPasswordModal = dynamic(
+  () =>
+    import("@/app/dashboard/components/first-login-password-modal").then(
+      (mod) => mod.FirstLoginPasswordModal,
+    ),
+  { ssr: false },
+);
 import { useMotorcycleLocation } from "@/hooks/use-motorcycle-location";
 import { useFleetTelemetry } from "@/hooks/use-fleet-telemetry";
 import { useMotorcycle } from "@/hooks/use-motorcycle";
@@ -455,87 +484,6 @@ export default function DashboardPage() {
             />
           )}
 
-          {/* Telemetry KPI Strip */}
-          <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-            <div className="py-1">
-              <div className="flex items-center gap-2">
-                <Activity className="size-4 text-primary" />
-                <span className="text-xs font-medium text-muted-foreground">Velocidade Atual</span>
-              </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
-                {speed}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {speed === "0 km/h" ? "Veículo estacionado" : "Em deslocamento"}
-              </p>
-            </div>
-
-            <div className="py-1">
-              <div className="flex items-center gap-2">
-                <BatteryCharging className="size-4 text-emerald-400" />
-                <span className="text-xs font-medium text-muted-foreground">Bateria</span>
-              </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-emerald-400">
-                {battery}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {hasVehicle ? "Telemetria de alimentação" : "Aguardando sinal"}
-              </p>
-            </div>
-
-            <div className="py-1">
-              <div className="flex items-center gap-2">
-                {activeCommunicationFailure ? (
-                  <AlertTriangle className="size-4 text-amber-400" />
-                ) : (
-                  <Zap className={`size-4 ${isIgnitionOn ? "text-emerald-400" : "text-amber-400"}`} />
-                )}
-                <span className="text-xs font-medium text-muted-foreground">Ignição</span>
-              </div>
-              <p
-                className={`mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight ${
-                  activeCommunicationFailure
-                    ? "text-amber-400"
-                    : isIgnitionOn
-                      ? "text-emerald-400"
-                      : "text-amber-400"
-                }`}
-              >
-                {isLoading
-                  ? "..."
-                  : hasVehicle
-                    ? activeCommunicationFailure
-                      ? "Sem sinal"
-                      : isIgnitionOn
-                        ? "Ligada"
-                        : "Desligada"
-                    : "--"}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {activeCommunicationFailure
-                  ? "Aguardando atualização de sinal"
-                  : activeAnchor
-                    ? "Âncora virtual armada (60m)"
-                    : `${activeFenceCount} cercas ativas`}
-              </p>
-            </div>
-
-            <div className="py-1">
-              <div className="flex items-center gap-2">
-                <Radio className="size-4 text-sky-400" />
-                <span className="text-xs font-medium text-muted-foreground">Rastreador</span>
-              </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-sky-400">
-                {hasVehicle ? (motorcycle?.device?.status === "active" ? "Online" : "Vinculado") : "--"}
-              </p>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground truncate">
-                {motorcycle?.device?.serial_number
-                  ? `IMEI ${motorcycle.device.serial_number}`
-                  : "Conexão IoT criptografada"}
-              </p>
-            </div>
-          </div>
-
           {/* Subtle communication notice for Admins & Managers (no technical jargon) */}
           {isFleetUser && activeCommunicationFailure && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200/85">
@@ -552,77 +500,7 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Protection Action Bar (Directly integrated above the map) */}
-          {hasVehicle && motorcycle?.id && (
-            <div className="rounded-xl border border-border/70 bg-background/50 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Lock className="size-4 text-primary" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Proteção Ativa & Ações Rápidas
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={anchorBusy}
-                    onClick={() => void handleToggleAnchor()}
-                    className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
-                      activeAnchor
-                        ? "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                        : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                    }`}
-                  >
-                    <Radar className={`size-3.5 ${activeAnchor ? "animate-pulse text-amber-400" : ""}`} />
-                    <span>{activeAnchor ? "Âncora: Armada" : "Armar Âncora"}</span>
-                  </button>
-
-                  {allowCommands && (
-                    <button
-                      type="button"
-                      onClick={() => setIsCommandModalOpen(true)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-400 transition hover:bg-red-500/20 cursor-pointer"
-                    >
-                      <ShieldAlert className="size-3.5" />
-                      <span>Bloqueio & Comandos</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setIsShareModalOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/40 cursor-pointer"
-                  >
-                    <Share2 className="size-3.5 text-primary" />
-                    <span>Compartilhar Ao Vivo</span>
-                  </button>
-
-                  <Link
-                    href="/dashboard/geofences"
-                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
-                  >
-                    <ShieldCheck className="size-3.5 text-emerald-400" />
-                    <span>Cercas ({geofences.length})</span>
-                  </Link>
-                </div>
-              </div>
-
-              {actionToast && (
-                <div
-                  className={`rounded-lg px-3 py-2 text-xs font-medium ${
-                    actionToast.kind === "ok"
-                      ? "bg-emerald-500/15 text-emerald-400"
-                      : "bg-red-500/15 text-red-400"
-                  }`}
-                >
-                  {actionToast.text}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Embedded Persistent Map with 3D Pin, Smooth Regional Flight & Momentary Radar */}
+          {/* Embedded Persistent Map with 3D Pin, Smooth Regional Flight & Momentary Radar (Primary Above-the-Fold Focus) */}
           <section
             onClick={() => {
               if (hasVehicle) openCockpit("telemetry");
@@ -638,7 +516,7 @@ export default function DashboardPage() {
                 else router.push("/dashboard/vehicles");
               }
             }}
-            className="group relative h-[380px] sm:h-[430px] cursor-pointer overflow-hidden rounded-xl bg-surface transition-all focus:outline-none focus:ring-2 focus:ring-primary"
+            className="group relative h-[400px] sm:h-[460px] cursor-pointer overflow-hidden rounded-xl bg-surface transition-all focus:outline-none focus:ring-2 focus:ring-primary"
           >
             {/* Instância persistente: nunca desmonta na troca de veículos */}
             <div className="absolute inset-0 pointer-events-none">
@@ -759,28 +637,181 @@ export default function DashboardPage() {
               </Link>
             )}
           </section>
+
+          {/* Protection Action Bar (Directly integrated below the map) */}
+          {hasVehicle && motorcycle?.id && (
+            <div className="rounded-xl border border-border/70 bg-background/50 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Lock className="size-4 text-primary" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Proteção Ativa & Ações Rápidas
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={anchorBusy}
+                    onClick={() => void handleToggleAnchor()}
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
+                      activeAnchor
+                        ? "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    <Radar className={`size-3.5 ${activeAnchor ? "animate-pulse text-amber-400" : ""}`} />
+                    <span>{activeAnchor ? "Âncora: Armada" : "Armar Âncora"}</span>
+                  </button>
+
+                  {allowCommands && (
+                    <button
+                      type="button"
+                      onClick={() => setIsCommandModalOpen(true)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-400 transition hover:bg-red-500/20 cursor-pointer"
+                    >
+                      <ShieldAlert className="size-3.5" />
+                      <span>Bloqueio & Comandos</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsShareModalOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/40 cursor-pointer"
+                  >
+                    <Share2 className="size-3.5 text-primary" />
+                    <span>Compartilhar Ao Vivo</span>
+                  </button>
+
+                  <Link
+                    href="/dashboard/geofences"
+                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+                  >
+                    <ShieldCheck className="size-3.5 text-emerald-400" />
+                    <span>Cercas ({geofences.length})</span>
+                  </Link>
+                </div>
+              </div>
+
+              {actionToast && (
+                <div
+                  className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                    actionToast.kind === "ok"
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "bg-red-500/15 text-red-400"
+                  }`}
+                >
+                  {actionToast.text}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Telemetry KPI Strip */}
+          <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+            <div className="py-1">
+              <div className="flex items-center gap-2">
+                <Activity className="size-4 text-primary" />
+                <span className="text-xs font-medium text-muted-foreground">Velocidade Atual</span>
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                {speed}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {speed === "0 km/h" ? "Veículo estacionado" : "Em deslocamento"}
+              </p>
+            </div>
+
+            <div className="py-1">
+              <div className="flex items-center gap-2">
+                <BatteryCharging className="size-4 text-emerald-400" />
+                <span className="text-xs font-medium text-muted-foreground">Bateria</span>
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-emerald-400">
+                {battery}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {hasVehicle ? "Telemetria de alimentação" : "Aguardando sinal"}
+              </p>
+            </div>
+
+            <div className="py-1">
+              <div className="flex items-center gap-2">
+                {activeCommunicationFailure ? (
+                  <AlertTriangle className="size-4 text-amber-400" />
+                ) : (
+                  <Zap className={`size-4 ${isIgnitionOn ? "text-emerald-400" : "text-amber-400"}`} />
+                )}
+                <span className="text-xs font-medium text-muted-foreground">Ignição</span>
+              </div>
+              <p
+                className={`mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight ${
+                  activeCommunicationFailure
+                    ? "text-amber-400"
+                    : isIgnitionOn
+                      ? "text-emerald-400"
+                      : "text-amber-400"
+                }`}
+              >
+                {isLoading
+                  ? "..."
+                  : hasVehicle
+                    ? activeCommunicationFailure
+                      ? "Sem sinal"
+                      : isIgnitionOn
+                        ? "Ligada"
+                        : "Desligada"
+                    : "--"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {activeCommunicationFailure
+                  ? "Aguardando atualização de sinal"
+                  : activeAnchor
+                    ? "Âncora virtual armada (60m)"
+                    : `${activeFenceCount} cercas ativas`}
+              </p>
+            </div>
+
+            <div className="py-1">
+              <div className="flex items-center gap-2">
+                <Radio className="size-4 text-sky-400" />
+                <span className="text-xs font-medium text-muted-foreground">Rastreador</span>
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-sky-400">
+                {hasVehicle ? (motorcycle?.device?.status === "active" ? "Online" : "Vinculado") : "--"}
+              </p>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground truncate">
+                {motorcycle?.device?.serial_number
+                  ? `IMEI ${motorcycle.device.serial_number}`
+                  : "Conexão IoT criptografada"}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
       {hasVehicle && motorcycle?.id && (
         <>
-          <LiveTelemetryModal
-            isOpen={isMapModalOpen}
-            onClose={() => {
-              setIsMapModalOpen(false);
-              void loadProtectionSummary(motorcycle.id);
-            }}
-            motorcycleId={motorcycle.id}
-            isAdmin={isMaster}
-            canSendCommands={allowCommands}
-            initialTab={modalInitialTab}
-            motorcycleInfo={{
-              model: motorcycleModel,
-              licensePlate: motorcyclePlate,
-            }}
-          />
+          {isMapModalOpen && (
+            <LiveTelemetryModal
+              isOpen={isMapModalOpen}
+              onClose={() => {
+                setIsMapModalOpen(false);
+                void loadProtectionSummary(motorcycle.id);
+              }}
+              motorcycleId={motorcycle.id}
+              isAdmin={isMaster}
+              canSendCommands={allowCommands}
+              initialTab={modalInitialTab}
+              motorcycleInfo={{
+                model: motorcycleModel,
+                licensePlate: motorcyclePlate,
+              }}
+            />
+          )}
 
-          {allowCommands && (
+          {allowCommands && isCommandModalOpen && (
             <CommandControlModal
               isOpen={isCommandModalOpen}
               onClose={() => setIsCommandModalOpen(false)}
@@ -791,12 +822,14 @@ export default function DashboardPage() {
             />
           )}
 
-          <ShareLinkModal
-            isOpen={isShareModalOpen}
-            onClose={() => setIsShareModalOpen(false)}
-            motorcycleId={motorcycle.id}
-            vehicleLabel={`${motorcycleModel} (${motorcyclePlate || "sem placa"})`}
-          />
+          {isShareModalOpen && (
+            <ShareLinkModal
+              isOpen={isShareModalOpen}
+              onClose={() => setIsShareModalOpen(false)}
+              motorcycleId={motorcycle.id}
+              vehicleLabel={`${motorcycleModel} (${motorcyclePlate || "sem placa"})`}
+            />
+          )}
         </>
       )}
     </DashboardShell>

@@ -82,10 +82,10 @@ export async function POST(request: Request) {
       if (meRes.ok && meData) {
         role = getUserRole(meData);
         userProfile = {
-          id: meData.id ?? null,
-          email: meData.email ?? null,
+          id: typeof meData.id === "string" ? meData.id : null,
+          email: typeof meData.email === "string" ? meData.email : null,
           role,
-          status: meData.status ?? null,
+          status: typeof meData.status === "string" ? meData.status : null,
         };
       } else if (meRes.status === 401 || meRes.status === 403) {
         // The credentials are valid but this account cannot use the portal
