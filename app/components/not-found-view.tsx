@@ -14,7 +14,6 @@ import {
 
 import { useTenant } from "@/app/components/tenant-provider";
 import { useCurrentUser } from "@/hooks/use-current-user";
-import { isPlatformOrTenantAdmin } from "@/lib/auth";
 
 export function NotFoundView() {
   const router = useRouter();
@@ -23,10 +22,7 @@ export function NotFoundView() {
 
   const brandName = branding.brand_name || "RideOn";
   const isAuthenticated = currentUser.status === "authenticated";
-  const dashboardHref =
-    isAuthenticated && isPlatformOrTenantAdmin(currentUser.user.role)
-      ? "/admin"
-      : "/dashboard";
+  const dashboardHref = "/dashboard";
 
   const handleGoBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) {

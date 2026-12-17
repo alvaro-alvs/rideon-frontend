@@ -71,10 +71,22 @@ export async function POST(request: Request) {
     // Per README_FRONTEND.md §4: call GET /api/v1/auth/me right after login to
     // resolve the user's role (JWT does NOT contain the role field).
     let role = "rider";
+    let userProfile: {
+      id: string | null;
+      email: string | null;
+      role: string;
+      status: string | null;
+    } | null = null;
     try {
       const { response: meRes, data: meData } = await callApiMe(data.access_token);
       if (meRes.ok && meData) {
         role = getUserRole(meData);
+        userProfile = {
+          id: meData.id ?? null,
+          email: meData.email ?? null,
+          role,
+          status: meData.status ?? null,
+        };
       } else if (meRes.status === 401 || meRes.status === 403) {
         // The credentials are valid but this account cannot use the portal
         // (e.g. TENANT_ACCESS_DENIED / TENANT_SUSPENDED). Do NOT create a
@@ -95,7 +107,11 @@ export async function POST(request: Request) {
       // Non-fatal — default to "rider" (safe fallback for legacy accounts)
     }
 
-    const result = NextResponse.json({ authenticated: true, role });
+    const result = NextResponse.json({
+      authenticated: true,
+      role,
+      user: userProfile,
+    });
 
     applyAuthCookies(result, {
       accessToken: data.access_token,

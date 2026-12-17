@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Bike, Car } from 'lucide-react';
 
 import RotatingText, { type RotatingTextRef } from '@/app/components/ui/rotating-text';
+import { useCurrentUser } from '@/hooks/use-current-user';
 
 interface VehicleSlide {
   id: string;
@@ -48,6 +49,8 @@ export function HeroSection() {
   const [isInView, setIsInView] = useState(true);
   const sectionRef = useRef<HTMLElement>(null);
   const rotatingTextRef = useRef<RotatingTextRef>(null);
+  const currentUser = useCurrentUser();
+  const isAuthenticated = currentUser.status === 'authenticated';
 
   const currentVehicle = VEHICLES[currentIndex];
 
@@ -234,10 +237,10 @@ export function HeroSection() {
               </AnimatePresence>
             </Link>
             <Link
-              href="/login"
+              href={isAuthenticated ? '/dashboard' : '/login'}
               className="inline-flex min-h-12 items-center border border-border bg-background/60 backdrop-blur-md px-6 text-sm font-semibold uppercase tracking-[.08em] text-foreground transition-all hover:border-primary hover:bg-background/80"
             >
-              Acessar plataforma
+              {isAuthenticated ? 'Abrir monitoramento' : 'Acessar plataforma'}
             </Link>
           </div>
 

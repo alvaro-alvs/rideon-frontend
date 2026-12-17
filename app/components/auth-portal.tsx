@@ -30,9 +30,10 @@ import { Button } from "@/app/components/ui/button";
 import {
   isClientSessionActive,
   notifyAuthChange,
+  seedCurrentUser,
   useCurrentUser,
 } from "@/hooks/use-current-user";
-import { isPlatformOrTenantAdmin, type MatchCorrespondence } from "@/lib/auth";
+import type { MatchCorrespondence } from "@/lib/auth";
 import { resolveLoginIdentifier } from "@/lib/login-identifier";
 import { cleanPhone, formatPhone } from "@/lib/phone";
 
@@ -133,16 +134,16 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
   const isAlreadyLoggedIn =
     !expired && (isClientSessionActive() || currentUser.status === "authenticated");
 
+  // Pré-carrega a rota do painel de monitoramento para abertura instantânea pós-login
+  useEffect(() => {
+    router.prefetch(returnTo);
+  }, [router, returnTo]);
+
   useEffect(() => {
     if (isAlreadyLoggedIn) {
-      const destination =
-        currentUser.status === "authenticated" &&
-        isPlatformOrTenantAdmin(currentUser.user.role)
-          ? "/admin"
-          : "/dashboard";
-      router.replace(destination);
+      router.replace(returnTo);
     }
-  }, [isAlreadyLoggedIn, currentUser, router]);
+  }, [isAlreadyLoggedIn, returnTo, router]);
 
   const switchTab = (tab: AuthTab, opts?: { openLookup?: boolean }) => {
     setActiveTab(tab);
@@ -180,6 +181,12 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
       const data = (await response.json()) as {
         authenticated?: boolean;
         role?: string;
+        user?: {
+          id?: string | null;
+          email?: string | null;
+          role?: string | null;
+          status?: string | null;
+        } | null;
         code?: string;
         message?: string;
       };
@@ -191,13 +198,12 @@ function AuthPortalContent({ initialTab }: { initialTab: AuthTab }) {
         throw new Error(data.message ?? "Não foi possível entrar. Verifique os dados.");
       }
 
+      if (data.user) {
+        seedCurrentUser(data.user);
+      }
       notifyAuthChange("login");
 
-      const target =
-        isPlatformOrTenantAdmin(data.role) && returnTo === "/dashboard"
-          ? "/admin"
-          : returnTo;
-      router.push(target);
+      router.push(returnTo);
     } catch (reason) {
       setError(
         reason instanceof Error

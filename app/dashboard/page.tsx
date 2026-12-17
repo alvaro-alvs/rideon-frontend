@@ -33,6 +33,7 @@ import { useFleetTelemetry } from "@/hooks/use-fleet-telemetry";
 import { useMotorcycle } from "@/hooks/use-motorcycle";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { formatVehicleDisplayName } from "@/lib/vehicle-display";
+import { formatEventDateTime } from "@/lib/date-format";
 import { useTenant } from "@/app/components/tenant-provider";
 import { canSendCommands, isMasterAdmin, isManager } from "@/lib/auth";
 import { isValidCoordinate } from "@/lib/geo";
@@ -727,11 +728,14 @@ export default function DashboardPage() {
                   )
                 )}
                 {recentEvents[0] && (
-                  <p className="mt-1 text-[11px] text-amber-400">
+                  <p
+                    className="mt-1 text-[11px] text-amber-400"
+                    title={new Date(recentEvents[0].occurred_at).toLocaleString("pt-BR")}
+                  >
                     Último evento de cerca:{" "}
                     {recentEvents[0].event_type === "enter" ? "Entrada em" : "Saída de"}{" "}
                     <strong>{recentEvents[0].geofence_name}</strong> (
-                    {new Date(recentEvents[0].occurred_at).toLocaleTimeString("pt-BR")})
+                    {formatEventDateTime(recentEvents[0].occurred_at)})
                   </p>
                 )}
               </div>

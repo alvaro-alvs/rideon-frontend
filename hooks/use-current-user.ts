@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { getUserRole, type UserRole } from "@/lib/auth";
 
 export type CurrentUser = {
@@ -17,6 +17,196 @@ const AUTH_SYNC_KEY = "rideon_auth_sync";
 const HEARTBEAT_INTERVAL_MS = 1000 * 60 * 4; // 4 minutes
 const ME_TIMEOUT_MS = 25_000;
 const SESSION_CHECK_EVENT = "rideon:session-check";
+const FRESH_SESSION_TTL_MS = 15_000;
+
+const SERVER_SNAPSHOT: State = { status: "loading" };
+
+let storeState: State = { status: "loading" };
+let lastValidatedAt = 0;
+let inFlight = false;
+let listenersSetup = false;
+let subscriberCount = 0;
+let cleanupGlobalListeners: (() => void) | null = null;
+const subscribers = new Set<() => void>();
+
+function emit(next: State) {
+  storeState = next;
+  subscribers.forEach((listener) => listener());
+}
+
+/**
+ * Checks synchronously whether the client session cookie is active.
+ */
+export function isClientSessionActive(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split(";").some((c) => c.trim().startsWith("rideon_session_active=1"));
+}
+
+/**
+ * Pre-populates the shared session store right after login so /dashboard
+ * renders immediately on navigation without waiting for an extra /api/auth/me
+ * round-trip.
+ */
+export function seedCurrentUser(user: {
+  id?: string | null;
+  email?: string | null;
+  role?: string | null;
+  status?: string | null;
+}) {
+  lastValidatedAt = Date.now();
+  emit({
+    status: "authenticated",
+    user: {
+      id: user.id ?? null,
+      email: user.email ?? null,
+      role: getUserRole(user),
+      status: user.status ?? null,
+    },
+  });
+}
+
+/**
+ * Clears the shared session store immediately on logout or session expiry.
+ */
+export function clearCurrentUser() {
+  lastValidatedAt = 0;
+  emit({ status: "unauthenticated" });
+}
+
+function fetchCurrentUser(opts?: { force?: boolean }) {
+  if (typeof window === "undefined") return;
+
+  if (!isClientSessionActive()) {
+    lastValidatedAt = 0;
+    if (storeState.status !== "unauthenticated") {
+      emit({ status: "unauthenticated" });
+    }
+    return;
+  }
+
+  if (
+    !opts?.force &&
+    storeState.status === "authenticated" &&
+    Date.now() - lastValidatedAt < FRESH_SESSION_TTL_MS
+  ) {
+    return;
+  }
+
+  if (inFlight) return;
+  inFlight = true;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ME_TIMEOUT_MS);
+
+  fetch("/api/auth/me", {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        // Only 401/403 mean the session is really gone. Transient failures
+        // (502, timeouts) must not kick an already authenticated user out.
+        if (res.status === 401 || res.status === 403) {
+          lastValidatedAt = 0;
+          emit({ status: "unauthenticated" });
+        } else if (storeState.status !== "authenticated") {
+          emit({ status: "unauthenticated" });
+        }
+        return;
+      }
+
+      const data = (await res.json()) as {
+        id: string | null;
+        email: string | null;
+        role: string;
+        status: string | null;
+      };
+
+      lastValidatedAt = Date.now();
+      emit({
+        status: "authenticated",
+        user: {
+          id: data.id ?? null,
+          email: data.email ?? null,
+          role: getUserRole(data),
+          status: data.status ?? null,
+        },
+      });
+    })
+    .catch(() => {
+      if (storeState.status !== "authenticated") {
+        emit({ status: "unauthenticated" });
+      }
+    })
+    .finally(() => {
+      clearTimeout(timeout);
+      inFlight = false;
+    });
+}
+
+function ensureGlobalListeners() {
+  if (listenersSetup || typeof window === "undefined") return;
+  listenersSetup = true;
+
+  const handleVisibilityOrFocus = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      fetchCurrentUser();
+    }
+  };
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === AUTH_SYNC_KEY) {
+      fetchCurrentUser({ force: true });
+    }
+  };
+
+  const handleSessionCheck = () => {
+    fetchCurrentUser({ force: true });
+  };
+
+  window.addEventListener("focus", handleVisibilityOrFocus);
+  document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(SESSION_CHECK_EVENT, handleSessionCheck);
+
+  const interval = setInterval(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      fetchCurrentUser({ force: true });
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+
+  cleanupGlobalListeners = () => {
+    window.removeEventListener("focus", handleVisibilityOrFocus);
+    document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(SESSION_CHECK_EVENT, handleSessionCheck);
+    clearInterval(interval);
+    listenersSetup = false;
+    cleanupGlobalListeners = null;
+  };
+}
+
+function subscribe(listener: () => void) {
+  subscribers.add(listener);
+  subscriberCount += 1;
+  ensureGlobalListeners();
+  return () => {
+    subscribers.delete(listener);
+    subscriberCount = Math.max(0, subscriberCount - 1);
+    if (subscriberCount === 0) {
+      cleanupGlobalListeners?.();
+    }
+  };
+}
+
+function getSnapshot(): State {
+  return storeState;
+}
+
+function getServerSnapshot(): State {
+  return SERVER_SNAPSHOT;
+}
 
 /**
  * Asks every mounted useCurrentUser() to re-validate the session right away.
@@ -67,19 +257,14 @@ export function installSessionExpiryGuard(): () => void {
 }
 
 /**
- * Checks synchronously whether the client session cookie is active.
- */
-export function isClientSessionActive(): boolean {
-  if (typeof document === "undefined") return false;
-  return document.cookie.split(";").some((c) => c.trim().startsWith("rideon_session_active=1"));
-}
-
-/**
  * Broadcasts an auth state change across browser tabs.
  */
 export function notifyAuthChange(action: "login" | "logout" | "refresh") {
   if (typeof window === "undefined") return;
   try {
+    if (action === "logout") {
+      clearCurrentUser();
+    }
     if (action === "login" || action === "logout") {
       sessionStorage.removeItem("rideon_active_shares_popup_dismissed");
     }
@@ -90,122 +275,17 @@ export function notifyAuthChange(action: "login" | "logout" | "refresh") {
 }
 
 /**
- * Fetches the current user's profile from GET /api/auth/me.
- * Monitors cookie presence, handles multi-tab synchronization,
- * tab visibility changes, and proactive heartbeat session retention.
+ * Shared hook that fetches the current user's profile from GET /api/auth/me.
+ * Deduplicates concurrent requests across all mounted components, keeps the
+ * authenticated state warm across client-side navigations, and handles
+ * multi-tab synchronization, tab visibility changes, and heartbeat refresh.
  */
 export function useCurrentUser(): State {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
-    let isMounted = true;
-    let inFlight = false;
-
-    const runFetch = () => {
-      if (!isClientSessionActive()) {
-        if (isMounted) {
-          setState({ status: "unauthenticated" });
-        }
-        return;
-      }
-      if (inFlight) return;
-      inFlight = true;
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), ME_TIMEOUT_MS);
-
-      fetch("/api/auth/me", {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: controller.signal,
-      })
-        .then(async (res) => {
-          if (!isMounted) return;
-          if (!res.ok) {
-            // Only 401/403 mean the session is really gone. Transient failures
-            // (502, timeouts) must not kick an already authenticated user out.
-            if (res.status === 401 || res.status === 403) {
-              setState({ status: "unauthenticated" });
-            } else {
-              setState((prev) =>
-                prev.status === "authenticated" ? prev : { status: "unauthenticated" },
-              );
-            }
-            return;
-          }
-
-          const data = (await res.json()) as {
-            id: string | null;
-            email: string | null;
-            role: string;
-            status: string | null;
-          };
-
-          if (!isMounted) return;
-          setState({
-            status: "authenticated",
-            user: {
-              id: data.id ?? null,
-              email: data.email ?? null,
-              role: getUserRole(data),
-              status: data.status ?? null,
-            },
-          });
-        })
-        .catch(() => {
-          if (isMounted) {
-            setState((prev) =>
-              prev.status === "authenticated" ? prev : { status: "unauthenticated" },
-            );
-          }
-        })
-        .finally(() => {
-          clearTimeout(timeout);
-          inFlight = false;
-        });
-    };
-
-    runFetch();
-
-    // 1. Re-check on tab visibility change or focus
-    const handleVisibilityOrFocus = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        runFetch();
-      }
-    };
-
-    window.addEventListener("focus", handleVisibilityOrFocus);
-    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
-
-    // 2. Synchronize across tabs via storage event
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_SYNC_KEY) {
-        runFetch();
-      }
-    };
-    window.addEventListener("storage", handleStorage);
-
-    // 2b. Explicit re-check requests (e.g. an API call returned 401)
-    window.addEventListener(SESSION_CHECK_EVENT, runFetch);
-
-    // 3. Heartbeat: periodically ping /api/auth/me to keep access token fresh
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        runFetch();
-      }
-    }, HEARTBEAT_INTERVAL_MS);
-
-    return () => {
-      isMounted = false;
-      window.removeEventListener("focus", handleVisibilityOrFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener(SESSION_CHECK_EVENT, runFetch);
-      clearInterval(interval);
-    };
+    fetchCurrentUser();
   }, []);
 
   return state;
 }
-
-

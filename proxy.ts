@@ -61,7 +61,7 @@ export async function proxy(request: NextRequest) {
     }
     return role;
   };
-  const getUserHome = () => (isPlatformOrTenantAdmin(role) ? "/admin" : "/dashboard");
+  const getUserHome = () => "/dashboard";
 
   // Helper to attach tenant headers & cookie
   const finalizeResponse = (res: NextResponse) => {
@@ -262,7 +262,7 @@ export async function proxy(request: NextRequest) {
 
       // Master Admin specific access: /admin/managers is restricted to platform admins
       if (pathname.startsWith("/admin/managers") && !isMasterAdmin(role)) {
-        const redirectRes = NextResponse.redirect(new URL("/admin", request.url));
+        const redirectRes = NextResponse.redirect(new URL("/dashboard", request.url));
         if (refreshed) {
           applyAuthCookies(redirectRes, {
             accessToken: newAccessToken,

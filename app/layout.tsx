@@ -62,6 +62,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       className={`h-full antialiased ${fustat.variable} ${interTight.variable} ${jetbrainsMono.variable}`}
     >
       <head>
+        <link rel="preconnect" href="https://maps.googleapis.com" />
+        <link rel="preconnect" href="https://maps.gstatic.com" crossOrigin="anonymous" />
         <style
           dangerouslySetInnerHTML={{
             __html: `
