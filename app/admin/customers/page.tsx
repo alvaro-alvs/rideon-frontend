@@ -26,6 +26,7 @@ import {
   ArrowUpRight,
   CreditCard,
   Receipt,
+  LogOut,
 } from "lucide-react";
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
@@ -70,6 +71,7 @@ export default function AdminCustomersPage() {
     return new URLSearchParams(window.location.search).get("tenant_id") || "all";
   });
   const [reviewingCustomerId, setReviewingCustomerId] = useState<string | null>(null);
+  const [revokingCustomerId, setRevokingCustomerId] = useState<string | null>(null);
   const isMaster = currentUser.status === "authenticated" && isMasterAdmin(currentUser.user.role);
 
   // Create Modal State
@@ -397,6 +399,31 @@ export default function AdminCustomersPage() {
       setFormError(err instanceof Error ? err.message : "Erro ao revisar solicitação.");
     } finally {
       setReviewingCustomerId(null);
+    }
+  };
+
+  const handleRevokeSessions = async (cust: Customer) => {
+    const confirmed = window.confirm(
+      `Revogar todas as sessões ativas de "${cust.name}" (${cust.email})?\n\nO cliente será desconectado de todos os dispositivos imediatamente e precisará fazer login novamente.`,
+    );
+    if (!confirmed) return;
+
+    setRevokingCustomerId(cust.id);
+    try {
+      const res = await fetch(`/api/admin/customers/${cust.id}/revoke-sessions`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error?.message || data?.message || "Falha ao revogar sessões do cliente.");
+      }
+
+      setSuccessMessage(`Todas as sessões de "${cust.name}" foram revogadas com sucesso.`);
+      setTimeout(() => setSuccessMessage(""), 5000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Erro ao revogar sessões.");
+    } finally {
+      setRevokingCustomerId(null);
     }
   };
 
@@ -804,6 +831,19 @@ export default function AdminCustomersPage() {
                           >
                             <X className="size-3 shrink-0" />
                             <span>Recusar</span>
+                          </button>
+                        )}
+
+                        {isMaster && (
+                          <button
+                            type="button"
+                            disabled={revokingCustomerId === cust.id}
+                            onClick={() => void handleRevokeSessions(cust)}
+                            title="Desconectar este cliente de todos os dispositivos imediatamente"
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-400 hover:bg-amber-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <LogOut className="size-3 shrink-0" />
+                            <span>{revokingCustomerId === cust.id ? "Revogando..." : "Revogar sessões"}</span>
                           </button>
                         )}
                       </div>
