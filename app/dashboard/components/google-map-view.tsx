@@ -24,6 +24,8 @@ export interface GoogleMapViewProps {
   pulseMode?: "none" | "anchor" | "breach";
   zoom?: number;
   interactive?: boolean;
+  /** Controla o comportamento de gestos/scroll do Google Maps (padrão "auto"; use "greedy" para zoom livre sem Ctrl). */
+  gestureHandling?: "auto" | "greedy" | "cooperative" | "none";
   markerType?: "arrow" | "pin" | "modern-pin";
   markerTitle?: string;
   /** Permite ocultar o marcador mantendo a instância do mapa montada (ex.: veículo sem GPS). */
@@ -210,6 +212,7 @@ function GoogleMapViewInner({
   pulseMode = "none",
   zoom,
   interactive = true,
+  gestureHandling = "auto",
   markerType = "arrow",
   markerTitle,
   pinVisible = true,
@@ -248,12 +251,12 @@ function GoogleMapViewInner({
   const prevFitBoundsTriggerRef = useRef<number | undefined>(fitBoundsTrigger);
 
   const onMapClickRef = useRef(onMapClick);
-  const initialPropsRef = useRef({ position, zoom, interactive });
+  const initialPropsRef = useRef({ position, zoom, interactive, gestureHandling });
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
-    initialPropsRef.current = { position, zoom, interactive };
-  }, [onMapClick, position, zoom, interactive]);
+    initialPropsRef.current = { position, zoom, interactive, gestureHandling };
+  }, [onMapClick, position, zoom, interactive, gestureHandling]);
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -300,8 +303,12 @@ function GoogleMapViewInner({
       .then(() => {
         if (!mapRef.current || !isMounted) return;
 
-        const { position: initPos, zoom: initZoom, interactive: initInteractive } =
-          initialPropsRef.current;
+        const {
+          position: initPos,
+          zoom: initZoom,
+          interactive: initInteractive,
+          gestureHandling: initGestureHandling,
+        } = initialPropsRef.current;
         const hasValidInitial = isValidCoordinate(initPos.latitude, initPos.longitude);
         const center = hasValidInitial
           ? { lat: initPos.latitude, lng: initPos.longitude }
@@ -313,7 +320,7 @@ function GoogleMapViewInner({
           backgroundColor: "#0f0f12",
           styles: darkMapStyle,
           disableDefaultUI: !initInteractive,
-          gestureHandling: initInteractive ? "auto" : "none",
+          gestureHandling: initInteractive ? initGestureHandling : "none",
           keyboardShortcuts: initInteractive,
           zoomControl: initInteractive,
           mapTypeControl: false,
@@ -395,7 +402,7 @@ function GoogleMapViewInner({
 
     map.setOptions({
       disableDefaultUI: !interactive,
-      gestureHandling: interactive ? "auto" : "none",
+      gestureHandling: interactive ? gestureHandling : "none",
       keyboardShortcuts: interactive,
       zoomControl: interactive,
     });
@@ -418,7 +425,7 @@ function GoogleMapViewInner({
         },
       );
     }
-  }, [mapReady, interactive]);
+  }, [mapReady, interactive, gestureHandling]);
 
   // Sincroniza Pin (3D ou 2D), círculo base e animação cinematográfica de câmera + radar momentâneo
   useEffect(() => {

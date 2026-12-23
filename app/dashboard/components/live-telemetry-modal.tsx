@@ -788,6 +788,7 @@ function LiveTelemetryModalContent({
                   fitBoundsTrigger={fitBoundsTrigger}
                   fitBoundsPadding={PLAYBACK_FIT_PADDING}
                   transitionKey={isPlaybackActive ? undefined : liveReturnTrigger}
+                  gestureHandling="greedy"
                 />
 
                 {/* Floating Lazy-Loaded Recent Trips Gadget */}
