@@ -4,10 +4,10 @@ import { RideOnLogo } from '@/app/components/rideon-logo';
 export function FooterSection() {
   return (
     <footer className="border-t border-border/70 bg-surface/90 pt-16 pb-12">
-      <div className="mx-auto max-w-7xl px-5 lg:px-8">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="landing-shell">
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-12">
           {/* Brand Column */}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-2 lg:col-span-6">
             <RideOnLogo compact={false} />
             <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted-foreground sm:text-sm">
               Plataforma de alta tecnologia para rastreamento, telemetria e proteção veicular 24h em todo o território nacional.
@@ -23,7 +23,7 @@ export function FooterSection() {
           </div>
 
           {/* Quick Links */}
-          <div>
+          <div className="lg:col-span-3">
             <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-foreground">
               Navegação
             </h4>
@@ -52,7 +52,7 @@ export function FooterSection() {
           </div>
 
           {/* Support / Security */}
-          <div>
+          <div className="lg:col-span-3">
             <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-foreground">
               Segurança & Suporte
             </h4>

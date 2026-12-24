@@ -16,9 +16,13 @@ import {
 } from 'lucide-react';
 
 import { RideOnLogo } from '@/app/components/rideon-logo';
-import { CityMapSimulator } from '@/app/components/landing/city-map-simulator';
+import {
+  CityMapSimulator,
+  type CityMapSimulatorProps,
+} from '@/app/components/landing/city-map-simulator';
+import { MercosulPlateBadge } from '@/app/components/landing/telemetry-primitives';
 
-interface DemoVehicle {
+export interface DemoVehicle {
   id: string;
   name: string;
   type: 'moto' | 'carro';
@@ -28,6 +32,21 @@ interface DemoVehicle {
   ignition: boolean;
   locked: boolean;
   location: string;
+}
+
+export interface TelemetrySimulatorProps {
+  vehicles?: DemoVehicle[];
+  initialVehicleId?: string;
+  initialLocked?: boolean;
+  initialGeofenceActive?: boolean;
+  variant?: 'card' | 'floating';
+  showHeader?: boolean;
+  showMetrics?: boolean;
+  showQuickActions?: boolean;
+  enableBreachToasts?: boolean;
+  accentColor?: string;
+  mapProps?: Partial<CityMapSimulatorProps>;
+  className?: string;
 }
 
 const DEMO_VEHICLES: DemoVehicle[] = [
@@ -76,98 +95,98 @@ interface PopSpotConfig {
 const POP_SPOTS: PopSpotConfig[] = [
   {
     id: 'top-right',
-    anchorClass: 'top-0 right-3 sm:right-6',
-    fromX: -18,
-    fromY: 46,
-    peakX: 6,
-    peakY: -54,
+    anchorClass: 'top-0 right-2 sm:right-6',
+    fromX: -12,
+    fromY: 42,
+    peakX: 0,
+    peakY: -46,
     toX: 0,
-    toY: -38,
-    fromRotate: -5,
+    toY: -34,
+    fromRotate: -4,
     peakRotate: 2,
   },
   {
     id: 'left-upper',
     anchorClass: 'top-20 left-2 sm:left-3',
-    fromX: 64,
-    fromY: 14,
-    peakX: -20,
-    peakY: -6,
-    toX: -10,
+    fromX: 48,
+    fromY: 12,
+    peakX: -6,
+    peakY: -4,
+    toX: 0,
     toY: 0,
-    fromRotate: 6,
+    fromRotate: 5,
     peakRotate: -2,
   },
   {
     id: 'bottom-right',
-    anchorClass: 'bottom-0 right-3 sm:right-7',
-    fromX: -18,
-    fromY: -46,
-    peakX: 6,
-    peakY: 54,
+    anchorClass: 'bottom-0 right-2 sm:right-7',
+    fromX: -12,
+    fromY: -42,
+    peakX: 0,
+    peakY: 46,
     toX: 0,
-    toY: 38,
-    fromRotate: 5,
+    toY: 34,
+    fromRotate: 4,
     peakRotate: -2,
   },
   {
     id: 'top-left',
-    anchorClass: 'top-0 left-3 sm:left-6',
-    fromX: 18,
-    fromY: 46,
-    peakX: -6,
-    peakY: -54,
+    anchorClass: 'top-0 left-2 sm:left-6',
+    fromX: 12,
+    fromY: 42,
+    peakX: 0,
+    peakY: -46,
     toX: 0,
-    toY: -38,
-    fromRotate: 5,
+    toY: -34,
+    fromRotate: 4,
     peakRotate: -2,
   },
   {
     id: 'right-upper',
     anchorClass: 'top-28 right-2 sm:right-3',
-    fromX: -64,
-    fromY: 14,
-    peakX: 20,
-    peakY: -6,
-    toX: 10,
+    fromX: -48,
+    fromY: 12,
+    peakX: 6,
+    peakY: -4,
+    toX: 0,
     toY: 0,
-    fromRotate: -6,
+    fromRotate: -5,
     peakRotate: 2,
   },
   {
     id: 'bottom-left',
-    anchorClass: 'bottom-0 left-3 sm:left-7',
-    fromX: 18,
-    fromY: -46,
-    peakX: -6,
-    peakY: 54,
+    anchorClass: 'bottom-0 left-2 sm:left-7',
+    fromX: 12,
+    fromY: -42,
+    peakX: 0,
+    peakY: 46,
     toX: 0,
-    toY: 38,
-    fromRotate: -5,
+    toY: 34,
+    fromRotate: -4,
     peakRotate: 2,
   },
   {
     id: 'top-center',
     anchorClass: 'top-0 left-1/2 -translate-x-1/2',
     fromX: 0,
-    fromY: 48,
+    fromY: 44,
     peakX: 0,
-    peakY: -56,
+    peakY: -48,
     toX: 0,
-    toY: -40,
+    toY: -34,
     fromRotate: -3,
     peakRotate: 1,
   },
   {
     id: 'left-lower',
     anchorClass: 'bottom-20 left-2 sm:left-3',
-    fromX: 64,
-    fromY: -12,
-    peakX: -20,
-    peakY: 5,
-    toX: -10,
+    fromX: 48,
+    fromY: -10,
+    peakX: -6,
+    peakY: 4,
+    toX: 0,
     toY: 0,
-    fromRotate: -5,
+    fromRotate: -4,
     peakRotate: 2,
   },
 ];
@@ -178,10 +197,30 @@ interface BreachNotificationToast {
   street: string;
 }
 
-export function TelemetrySimulator() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState<'moto' | 'carro'>('moto');
-  const [isLocked, setIsLocked] = useState(false);
-  const [isGeofenceActive, setIsGeofenceActive] = useState(true);
+export function TelemetrySimulator({
+  vehicles = DEMO_VEHICLES,
+  initialVehicleId,
+  initialLocked = false,
+  initialGeofenceActive = true,
+  variant = 'card',
+  showHeader = true,
+  showMetrics = true,
+  showQuickActions = true,
+  enableBreachToasts = true,
+  accentColor = '#ef251b',
+  mapProps,
+  className = '',
+}: TelemetrySimulatorProps) {
+  const isFloating = variant === 'floating';
+  const safeVehicles = vehicles.length > 0 ? vehicles : DEMO_VEHICLES;
+  const defaultVehicleId =
+    initialVehicleId && safeVehicles.some((v) => v.id === initialVehicleId)
+      ? initialVehicleId
+      : safeVehicles[0].id;
+
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(defaultVehicleId);
+  const [isLocked, setIsLocked] = useState(initialLocked);
+  const [isGeofenceActive, setIsGeofenceActive] = useState(initialGeofenceActive);
   const [liveLocation, setLiveLocation] = useState('Av. Paulista (sentido Paraíso)');
   const [liveSpeed, setLiveSpeed] = useState('62 km/h');
   const [isGeofenceBreached, setIsGeofenceBreached] = useState(false);
@@ -196,23 +235,43 @@ export function TelemetrySimulator() {
   }, [liveLocation]);
 
   const currentVehicle =
-    DEMO_VEHICLES.find((v) => v.id === selectedVehicleId) || DEMO_VEHICLES[0];
+    safeVehicles.find((v) => v.id === selectedVehicleId) || safeVehicles[0];
 
   const isVehicleMoving = !isLocked && liveSpeed !== '0 km/h';
 
-  const handleGeofenceBreachChange = useCallback((breached: boolean, street: string) => {
-    setIsGeofenceBreached(breached);
-    if (street) {
-      liveLocationRef.current = street;
-    }
-    if (!breached) {
-      setActiveToast(null);
-    }
-  }, []);
+  const handleGeofenceBreachChange = useCallback(
+    (breached: boolean, street: string) => {
+      setIsGeofenceBreached(breached);
+      if (street) {
+        liveLocationRef.current = street;
+      }
+      if (!breached) {
+        setActiveToast(null);
+      }
+      mapProps?.onGeofenceBreachChange?.(breached, street);
+    },
+    [mapProps]
+  );
+
+  const handleLocationChange = useCallback(
+    (location: string) => {
+      setLiveLocation(location);
+      mapProps?.onLocationChange?.(location);
+    },
+    [mapProps]
+  );
+
+  const handleSpeedChange = useCallback(
+    (speed: string) => {
+      setLiveSpeed(speed);
+      mapProps?.onSpeedChange?.(speed);
+    },
+    [mapProps]
+  );
 
   // Cycle pop-out notifications from behind different parts of the component while geofence is breached
   useEffect(() => {
-    if (!isGeofenceBreached) {
+    if (!enableBreachToasts || !isGeofenceBreached) {
       return;
     }
 
@@ -222,7 +281,6 @@ export function TelemetrySimulator() {
 
     const pickNextSpotIndex = () => {
       const prev = lastSpotIndexRef.current;
-      // Advance by 1 or 3 steps so it always pops from a different edge/corner
       const step = toastCounterRef.current % 2 === 0 ? 1 : 3;
       const next = (prev + step) % POP_SPOTS.length;
       lastSpotIndexRef.current = next;
@@ -240,12 +298,10 @@ export function TelemetrySimulator() {
         street: liveLocationRef.current.split(',')[0] || 'Perímetro Externo',
       });
 
-      // Keep visible for 1.35s, then trigger fast fade-out
       hideTimeout = setTimeout(() => {
         if (isCancelled) return;
         setActiveToast(null);
 
-        // Spawn next alert from another part of the component after fast fade completes
         nextTimeout = setTimeout(() => {
           if (!isCancelled) {
             spawnToast();
@@ -262,7 +318,7 @@ export function TelemetrySimulator() {
       clearTimeout(hideTimeout);
       clearTimeout(nextTimeout);
     };
-  }, [isGeofenceBreached]);
+  }, [enableBreachToasts, isGeofenceBreached]);
 
   const toggleLock = () => {
     setIsLocked((prev) => !prev);
@@ -278,11 +334,11 @@ export function TelemetrySimulator() {
     });
   };
 
-  const visibleToast = isGeofenceBreached ? activeToast : null;
+  const visibleToast = enableBreachToasts && isGeofenceBreached ? activeToast : null;
   const currentSpot = visibleToast ? POP_SPOTS[visibleToast.spotIndex] : null;
 
   return (
-    <div className="relative">
+    <div className={`relative ${className}`}>
       {/* Ambient Glow behind the mockup (pulses stronger when geofence is breached) */}
       <div
         className={`pointer-events-none absolute -inset-2 z-0 rounded-2xl transition-all duration-300 blur-xl ${
@@ -292,16 +348,12 @@ export function TelemetrySimulator() {
         }`}
       />
 
-      {/* ========================================================
-          POP-OUT GEOFENCE BREACH NOTIFICATION (FROM BEHIND COMPONENT)
-          Starts at zIndex 5 (behind the z-10 card), shoots outward past
-          the component border, locks onto zIndex 30, and fades out fast.
-      ======================================================== */}
+      {/* Pop-out Geofence Breach Notification */}
       <AnimatePresence mode="wait">
         {visibleToast && currentSpot && (
           <motion.div
             key={visibleToast.id}
-            className={`pointer-events-none absolute ${currentSpot.anchorClass} w-[238px] sm:w-[264px]`}
+            className={`pointer-events-none absolute ${currentSpot.anchorClass} w-[min(240px,calc(100%-1.5rem))] sm:w-[264px]`}
             initial={{
               opacity: 0,
               scale: 0.72,
@@ -326,14 +378,13 @@ export function TelemetrySimulator() {
             transition={{
               duration: 0.42,
               times: [0, 0.44, 1],
-              ease: [0.22, 1, 0.36, 1],
+              ease: [0.22, 1, 0.36, 1] as const,
             }}
             style={{ willChange: 'transform, opacity' }}
             role="status"
             aria-live="polite"
           >
             <div className="relative overflow-hidden rounded-xl border border-red-500/80 bg-[#140709]/95 px-3 py-2.5 shadow-[0_14px_34px_-6px_rgba(239,37,27,0.55)] backdrop-blur-md">
-              {/* Top alert laser accent */}
               <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-red-500 to-transparent" />
 
               <div className="flex items-start gap-2.5">
@@ -347,17 +398,7 @@ export function TelemetrySimulator() {
                       <span className="size-1.5 shrink-0 rounded-full bg-red-500 animate-ping" />
                       <span>Alerta • Cerca Violada</span>
                     </span>
-                    <span
-                      className="inline-flex shrink-0 items-stretch overflow-hidden rounded-[3px] border border-neutral-400/70 bg-white shadow-sm whitespace-nowrap"
-                      title={`Placa: ${currentVehicle.plate}`}
-                    >
-                      <span className="flex items-center bg-blue-700 px-1 py-0.5 text-[0.45rem] font-black leading-none tracking-wider text-white">
-                        BR
-                      </span>
-                      <span className="flex items-center bg-white px-1.5 py-0.5 font-mono text-[0.55rem] font-black leading-none tracking-tight text-neutral-950">
-                        {currentVehicle.plate}
-                      </span>
-                    </span>
+                    <MercosulPlateBadge plate={currentVehicle.plate} />
                   </div>
 
                   <p className="mt-0.5 truncate text-[0.68rem] font-semibold text-foreground">
@@ -370,211 +411,255 @@ export function TelemetrySimulator() {
         )}
       </AnimatePresence>
 
-      {/* Main Simulator Card (z-10 so notifications at z-5 emerge from behind it) */}
+      {/* Main Simulator Container */}
       <div
-        className={`relative z-10 overflow-hidden rounded-2xl border bg-card/95 shadow-2xl backdrop-blur-xl transition-colors duration-300 ${
-          isGeofenceBreached ? 'border-red-500/70' : 'border-border/80'
-        }`}
+        className={
+          isFloating
+            ? 'relative z-10 flex flex-col'
+            : `relative z-10 overflow-hidden rounded-2xl border bg-card/95 shadow-2xl backdrop-blur-xl transition-colors duration-300 ${
+                isGeofenceBreached ? 'border-red-500/70' : 'border-border/80'
+              }`
+        }
       >
-        {/* Device Simulator Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-surface/90 px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <RideOnLogo compact />
-            <div className="h-4 w-px bg-border" />
-            {/* Vehicle Switcher */}
-            <div className="flex items-center gap-1 rounded border border-border/60 bg-secondary/80 p-0.5">
-              <button
-                type="button"
-                onClick={() => setSelectedVehicleId('moto')}
-                className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider transition-all ${
-                  selectedVehicleId === 'moto'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+        {showHeader && (
+          <div
+            className={
+              isFloating
+                ? 'flex flex-wrap items-center justify-between gap-2.5 pb-3.5'
+                : 'flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-surface/90 px-4 py-3.5 sm:px-5'
+            }
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
+              <RideOnLogo compact />
+              <div className="hidden h-4 w-px bg-border sm:block" />
+              <div
+                className={
+                  isFloating
+                    ? 'flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] p-0.5 backdrop-blur-md'
+                    : 'flex items-center gap-1 rounded border border-border/60 bg-secondary/80 p-0.5'
+                }
               >
-                <Bike className="size-3" />
-                <span>Moto</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedVehicleId('carro')}
-                className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider transition-all ${
-                  selectedVehicleId === 'carro'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Car className="size-3" />
-                <span>Carro</span>
-              </button>
+                {safeVehicles.map((vehicle) => {
+                  const Icon = vehicle.type === 'moto' ? Bike : Car;
+                  const active = selectedVehicleId === vehicle.id;
+                  return (
+                    <button
+                      key={vehicle.id}
+                      type="button"
+                      onClick={() => setSelectedVehicleId(vehicle.id)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider transition-all ${
+                        isFloating ? 'rounded-full' : 'rounded'
+                      } ${
+                        active
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <Icon className="size-3" />
+                      <span>{vehicle.type === 'moto' ? 'Moto' : 'Carro'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {isGeofenceBreached ? (
+                <>
+                  <span className="relative flex size-2">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-85" />
+                    <span className="relative inline-flex size-2 rounded-full bg-red-500" />
+                  </span>
+                  <span className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-red-400">
+                    Perímetro Violado
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="relative flex size-2">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+                  </span>
+                  <span className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-emerald-400">
+                    4G LTE • Online
+                  </span>
+                </>
+              )}
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            {isGeofenceBreached ? (
-              <>
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-85" />
-                  <span className="relative inline-flex size-2 rounded-full bg-red-500" />
-                </span>
-                <span className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-red-400">
-                  Perímetro Violado
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-                </span>
-                <span className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-emerald-400">
-                  4G LTE • Online
-                </span>
-              </>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* High-Tech Dynamic City Map Simulation Viewport */}
-        <CityMapSimulator
-          vehicleType={selectedVehicleId}
-          vehiclePlate={currentVehicle.plate}
-          isLocked={isLocked}
-          isGeofenceActive={isGeofenceActive}
-          onLocationChange={setLiveLocation}
-          onSpeedChange={setLiveSpeed}
-          onGeofenceBreachChange={handleGeofenceBreachChange}
-        />
+        <div
+          className={
+            isFloating
+              ? `overflow-hidden rounded-2xl border shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] transition-colors duration-300 ${
+                  isGeofenceBreached ? 'border-red-500/70' : 'border-white/[0.1]'
+                }`
+              : ''
+          }
+        >
+          <CityMapSimulator
+            {...mapProps}
+            vehicleType={currentVehicle.type}
+            vehiclePlate={currentVehicle.plate}
+            isLocked={isLocked}
+            isGeofenceActive={isGeofenceActive}
+            accentColor={mapProps?.accentColor ?? accentColor}
+            className={
+              mapProps?.className ??
+              (isFloating
+                ? 'h-60 sm:h-72 lg:h-[360px] xl:h-[400px]'
+                : 'h-64 sm:h-72 lg:h-80')
+            }
+            onLocationChange={handleLocationChange}
+            onSpeedChange={handleSpeedChange}
+            onGeofenceBreachChange={handleGeofenceBreachChange}
+          />
+        </div>
 
-        {/* Real-time Telemetry Stats Row */}
-        <div className="grid grid-cols-2 gap-px border-y border-border/80 bg-border/60 sm:grid-cols-4">
-          {/* Speed Metric */}
-          <div className="bg-card p-3.5 sm:p-4">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
-                Velocidade
-              </span>
-              <Radio className="size-3 text-primary" />
-            </div>
-            <p className="mt-1 font-mono text-base font-bold text-foreground sm:text-lg">
-              {liveSpeed}
-            </p>
-            <p className="text-[0.6rem] font-medium text-emerald-400">
-              {isVehicleMoving ? 'Em deslocamento' : 'Estacionado'}
-            </p>
-          </div>
-
-          {/* Battery Metric */}
-          <div className="bg-card p-3.5 sm:p-4">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
-                Bateria
-              </span>
-              <Battery className="size-3 text-emerald-400" />
-            </div>
-            <p className="mt-1 font-mono text-base font-bold text-foreground sm:text-lg">
-              {currentVehicle.battery}
-            </p>
-            <p className="text-[0.6rem] text-muted-foreground">100% Carga Ideal</p>
-          </div>
-
-          {/* Ignition Metric */}
-          <div className="bg-card p-3.5 sm:p-4">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
-                Ignição
-              </span>
-              <KeyRound className="size-3 text-primary" />
-            </div>
-            <div className="mt-1 flex items-center gap-1.5">
-              <span
-                className={`size-2 rounded-full ${
-                  isVehicleMoving ? 'bg-emerald-400 animate-pulse' : 'bg-muted'
-                }`}
-              />
-              <p className="text-base font-bold text-foreground sm:text-lg">
-                {isVehicleMoving ? 'Ligada' : 'Desligada'}
+        {showMetrics && (
+          <div
+            className={
+              isFloating
+                ? 'grid grid-cols-2 gap-3 pt-4 sm:grid-cols-4 sm:gap-4'
+                : 'grid grid-cols-2 gap-px border-y border-border/80 bg-border/60 sm:grid-cols-4'
+            }
+          >
+            <div className={isFloating ? 'min-w-0 border-t border-white/[0.08] pt-3' : 'min-w-0 bg-card p-3.5 sm:p-4'}>
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
+                  Velocidade
+                </span>
+                <Radio className="size-3 shrink-0 text-primary" />
+              </div>
+              <p className="mt-1 font-mono text-base font-bold text-foreground sm:text-lg">
+                {liveSpeed}
+              </p>
+              <p className="text-[0.6rem] font-medium text-emerald-400">
+                {isVehicleMoving ? 'Em deslocamento' : 'Estacionado'}
               </p>
             </div>
-            <p className="text-[0.6rem] text-muted-foreground">
-              {isVehicleMoving ? 'Chave detectada' : 'Sem ignição'}
-            </p>
-          </div>
 
-          {/* Status / Lock Metric */}
-          <div className="bg-card p-3.5 sm:p-4">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
-                Bloqueio
-              </span>
-              {isGeofenceBreached ? (
-                <ShieldAlert className="size-3 text-red-400" />
-              ) : (
-                <ShieldCheck className="size-3 text-primary" />
-              )}
+            <div className={isFloating ? 'min-w-0 border-t border-white/[0.08] pt-3' : 'min-w-0 bg-card p-3.5 sm:p-4'}>
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
+                  Bateria
+                </span>
+                <Battery className="size-3 shrink-0 text-emerald-400" />
+              </div>
+              <p className="mt-1 font-mono text-base font-bold text-foreground sm:text-lg">
+                {currentVehicle.battery}
+              </p>
+              <p className="text-[0.6rem] text-muted-foreground">100% Carga Ideal</p>
             </div>
-            <p className="mt-1 text-base font-bold text-foreground sm:text-lg">
-              {isLocked ? 'Bloqueado' : 'Liberado'}
-            </p>
-            <p
-              className={`text-[0.6rem] font-medium ${
-                isLocked
-                  ? 'text-red-400'
-                  : isGeofenceBreached
+
+            <div className={isFloating ? 'min-w-0 border-t border-white/[0.08] pt-3' : 'min-w-0 bg-card p-3.5 sm:p-4'}>
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
+                  Ignição
+                </span>
+                <KeyRound className="size-3 shrink-0 text-primary" />
+              </div>
+              <div className="mt-1 flex items-center gap-1.5">
+                <span
+                  className={`size-2 shrink-0 rounded-full ${
+                    isVehicleMoving ? 'bg-emerald-400 animate-pulse' : 'bg-muted'
+                  }`}
+                />
+                <p className="text-base font-bold text-foreground sm:text-lg">
+                  {isVehicleMoving ? 'Ligada' : 'Desligada'}
+                </p>
+              </div>
+              <p className="text-[0.6rem] text-muted-foreground">
+                {isVehicleMoving ? 'Chave detectada' : 'Sem ignição'}
+              </p>
+            </div>
+
+            <div className={isFloating ? 'min-w-0 border-t border-white/[0.08] pt-3' : 'min-w-0 bg-card p-3.5 sm:p-4'}>
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate text-[0.65rem] font-semibold uppercase tracking-[0.1em]">
+                  Bloqueio
+                </span>
+                {isGeofenceBreached ? (
+                  <ShieldAlert className="size-3 shrink-0 text-red-400" />
+                ) : (
+                  <ShieldCheck className="size-3 shrink-0 text-primary" />
+                )}
+              </div>
+              <p className="mt-1 text-base font-bold text-foreground sm:text-lg">
+                {isLocked ? 'Bloqueado' : 'Liberado'}
+              </p>
+              <p
+                className={`text-[0.6rem] font-medium ${
+                  isLocked
                     ? 'text-red-400'
-                    : 'text-emerald-400'
-              }`}
-            >
-              {isLocked
-                ? 'Motor cortado'
-                : isGeofenceBreached
-                  ? 'Alerta de Cerca'
-                  : 'Proteção Ativa'}
-            </p>
+                    : isGeofenceBreached
+                      ? 'text-red-400'
+                      : 'text-emerald-400'
+                }`}
+              >
+                {isLocked
+                  ? 'Motor cortado'
+                  : isGeofenceBreached
+                    ? 'Alerta de Cerca'
+                    : 'Proteção Ativa'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Quick Interactive Actions Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-surface/90 px-4 py-3">
-          <span className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Comandos Rápidos:
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleGeofence}
-              className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-wider transition-all ${
-                isGeofenceActive
-                  ? isGeofenceBreached
-                    ? 'border-red-500/70 bg-red-500/20 text-red-300 shadow-[0_0_15px_rgba(239,37,27,0.3)]'
-                    : 'border-primary/40 bg-primary/10 text-primary'
-                  : 'border-border bg-secondary text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {isGeofenceBreached ? (
-                <ShieldAlert className="size-3.5 text-red-400" />
-              ) : (
-                <ShieldCheck className="size-3.5" />
-              )}
-              <span>Cerca {isGeofenceActive ? 'Ativada' : 'Desativada'}</span>
-            </button>
+        {showQuickActions && (
+          <div
+            className={
+              isFloating
+                ? 'mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4'
+                : 'flex flex-wrap items-center justify-between gap-3 bg-surface/90 px-4 py-3'
+            }
+          >
+            <span className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Comandos Rápidos:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleGeofence}
+                className={`flex min-h-9 items-center gap-1.5 border px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-wider transition-all ${
+                  isFloating ? 'rounded-lg backdrop-blur-md' : 'rounded'
+                } ${
+                  isGeofenceActive
+                    ? isGeofenceBreached
+                      ? 'border-red-500/70 bg-red-500/20 text-red-300 shadow-[0_0_15px_rgba(239,37,27,0.3)]'
+                      : 'border-primary/40 bg-primary/10 text-primary'
+                    : 'border-border bg-secondary text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {isGeofenceBreached ? (
+                  <ShieldAlert className="size-3.5 text-red-400" />
+                ) : (
+                  <ShieldCheck className="size-3.5" />
+                )}
+                <span>Cerca {isGeofenceActive ? 'Ativada' : 'Desativada'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={toggleLock}
-              className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-wider transition-all ${
-                isLocked
-                  ? 'border-red-500 bg-red-500/20 text-red-400 shadow-sm'
-                  : 'border-border bg-secondary text-foreground hover:border-primary/40'
-              }`}
-            >
-              {isLocked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
-              <span>{isLocked ? 'Desbloquear Motor' : 'Bloqueio Remoto'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={toggleLock}
+                className={`flex min-h-9 items-center gap-1.5 border px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-wider transition-all ${
+                  isFloating ? 'rounded-lg backdrop-blur-md' : 'rounded'
+                } ${
+                  isLocked
+                    ? 'border-red-500 bg-red-500/20 text-red-400 shadow-sm'
+                    : 'border-border bg-secondary text-foreground hover:border-primary/40'
+                }`}
+              >
+                {isLocked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+                <span>{isLocked ? 'Desbloquear Motor' : 'Bloqueio Remoto'}</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
 }
-

@@ -84,7 +84,7 @@ export function HeroSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative flex min-h-[720px] items-center overflow-hidden pt-24 pb-16 lg:min-h-[820px]"
+      className="relative flex min-h-[100svh] items-center overflow-hidden pt-24 pb-14 sm:min-h-[720px] sm:pt-28 sm:pb-16 lg:min-h-[820px] lg:pb-20"
     >
       {/* Background Slides with Horizontal Sliding Animation */}
       <div className="absolute inset-0 overflow-hidden bg-background">
@@ -143,10 +143,10 @@ export function HeroSection() {
       </div>
 
       {/* Hero Content */}
-      <div className="relative z-10 mx-auto w-full max-w-7xl px-5 lg:px-8">
-        <div className="max-w-2xl">
+      <div className="landing-shell relative z-10 flex flex-col justify-between gap-12 lg:gap-16">
+        <div className="max-w-3xl">
           {/* Mode Switcher Tabs */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {VEHICLES.map((vehicle, index) => {
               const isActive = index === currentIndex;
               const Icon = vehicle.type === 'moto' ? Bike : Car;
@@ -168,8 +168,8 @@ export function HeroSection() {
                 </button>
               );
             })}
-            <div className="hidden sm:flex items-center gap-2 pl-3 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-primary animate-pulse" />
+            <div className="flex basis-full items-center gap-2 pt-1 text-xs text-muted-foreground sm:basis-auto sm:pl-2 sm:pt-0">
+              <span className="size-1.5 shrink-0 rounded-full bg-primary animate-pulse" />
               <AnimatePresence mode="wait">
                 <motion.span
                   key={currentVehicle.id}
@@ -177,7 +177,7 @@ export function HeroSection() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.2 }}
-                  className="font-mono text-[0.7rem] uppercase tracking-wider"
+                  className="font-mono text-[0.68rem] uppercase tracking-wider sm:text-[0.7rem]"
                 >
                   {currentVehicle.tagline}
                 </motion.span>
@@ -186,7 +186,7 @@ export function HeroSection() {
           </div>
 
           {/* Rotating Hero Title */}
-          <h1 className="mt-7 text-5xl font-extrabold uppercase leading-[.92] tracking-tight sm:text-6xl md:text-7xl lg:text-8xl">
+          <h1 className="mt-6 text-[2.5rem] font-extrabold uppercase leading-[0.94] tracking-tight sm:mt-7 sm:text-6xl md:text-7xl xl:text-8xl">
             <div className="flex items-center">
               <RotatingText
                 ref={rotatingTextRef}
@@ -210,17 +210,17 @@ export function HeroSection() {
           </h1>
 
           {/* Hero Copy */}
-          <p className="mt-7 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">
+          <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground sm:mt-7 sm:text-lg">
             Tecnologia de rastreamento em tempo real para você pilotar ou
             dirigir com total liberdade. Localize, proteja e monitore tudo
             em um só lugar.
           </p>
 
           {/* Action Buttons */}
-          <div className="mt-9 flex flex-wrap items-center gap-3.5">
+          <div className="mt-8 flex flex-col gap-3 sm:mt-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
             <Link
               href="/register"
-              className="group relative inline-flex min-h-12 items-center gap-2 overflow-hidden bg-primary px-6 text-sm font-semibold uppercase tracking-[.08em] text-primary-foreground shadow-[0_0_20px_rgba(239,37,27,0.35)] transition-all hover:bg-primary/90 hover:shadow-[0_0_28px_rgba(239,37,27,0.5)]"
+              className="group relative inline-flex min-h-12 w-full items-center justify-center gap-2 overflow-hidden bg-primary px-6 text-sm font-semibold uppercase tracking-[.08em] text-primary-foreground shadow-[0_0_20px_rgba(239,37,27,0.35)] transition-all hover:bg-primary/90 hover:shadow-[0_0_28px_rgba(239,37,27,0.5)] sm:w-auto"
             >
               <AnimatePresence mode="wait">
                 <motion.span
@@ -238,26 +238,26 @@ export function HeroSection() {
             </Link>
             <Link
               href={isAuthenticated ? '/dashboard' : '/login'}
-              className="inline-flex min-h-12 items-center border border-border bg-background/60 backdrop-blur-md px-6 text-sm font-semibold uppercase tracking-[.08em] text-foreground transition-all hover:border-primary hover:bg-background/80"
+              className="inline-flex min-h-12 w-full items-center justify-center border border-border bg-background/60 px-6 text-sm font-semibold uppercase tracking-[.08em] text-foreground backdrop-blur-md transition-all hover:border-primary hover:bg-background/80 sm:w-auto"
             >
               {isAuthenticated ? 'Abrir monitoramento' : 'Acessar plataforma'}
             </Link>
           </div>
+        </div>
 
-          {/* Metric Counters */}
-          <div className="mt-14 grid max-w-xl grid-cols-3 border-t border-border/70 pt-6">
-            <div>
-              <strong className="metric">24h</strong>
-              <span className="metric-label">Monitoramento</span>
-            </div>
-            <div>
-              <strong className="metric">2.4s</strong>
-              <span className="metric-label">Atualização</span>
-            </div>
-            <div>
-              <strong className="metric">100%</strong>
-              <span className="metric-label">Controle</span>
-            </div>
+        {/* Metric Counters */}
+        <div className="grid max-w-2xl grid-cols-3 gap-4 border-t border-white/10 pt-6 sm:gap-8">
+          <div>
+            <strong className="metric">24h</strong>
+            <span className="metric-label">Monitoramento</span>
+          </div>
+          <div>
+            <strong className="metric">2.4s</strong>
+            <span className="metric-label">Atualização</span>
+          </div>
+          <div>
+            <strong className="metric">100%</strong>
+            <span className="metric-label">Controle</span>
           </div>
         </div>
       </div>

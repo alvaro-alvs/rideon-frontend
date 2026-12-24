@@ -20,14 +20,15 @@ export function PlatformSection() {
         <div className="absolute inset-0 bg-[radial-gradient(#ffffff05_1px,transparent_1px)] [background-size:20px_20px]" />
       </div>
 
-      <div className="mx-auto max-w-7xl px-5 lg:px-8">
-        <div className="grid items-center gap-14 lg:grid-cols-2 lg:gap-16">
+      <div className="landing-shell">
+        <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-12 xl:gap-16">
           {/* Left Column: Information */}
           <motion.div
             initial={{ opacity: 0, x: -24 }}
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, margin: '-60px' }}
             transition={{ duration: 0.6 }}
+            className="lg:col-span-5"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3.5 py-1 text-[0.7rem] font-bold uppercase tracking-[0.16em] text-primary">
               <Smartphone className="size-3.5" />
@@ -87,17 +88,17 @@ export function PlatformSection() {
               ))}
             </ul>
 
-            <div className="mt-10 flex flex-wrap items-center gap-4">
+            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
               <Link
                 href="/register"
-                className="inline-flex min-h-12 items-center gap-2 rounded bg-primary px-6 text-xs font-bold uppercase tracking-[0.09em] text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:bg-primary/90 hover:shadow-primary/40"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded bg-primary px-6 text-xs font-bold uppercase tracking-[0.09em] text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:bg-primary/90 hover:shadow-primary/40 sm:w-auto"
               >
                 <span>Proteger Meu Veículo</span>
                 <ArrowRight className="size-4" />
               </Link>
               <Link
                 href="/login"
-                className="inline-flex min-h-12 items-center gap-2 rounded border border-border bg-card/60 px-5 text-xs font-semibold uppercase tracking-[0.09em] text-foreground backdrop-blur-sm transition-colors hover:border-primary/50 hover:bg-card"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded border border-border bg-card/60 px-5 text-xs font-semibold uppercase tracking-[0.09em] text-foreground backdrop-blur-sm transition-colors hover:border-primary/50 hover:bg-card sm:w-auto"
               >
                 <span>Acessar Demonstração</span>
               </Link>
@@ -110,9 +111,12 @@ export function PlatformSection() {
             whileInView={{ opacity: 1, scale: 1, y: 0 }}
             viewport={{ once: true, margin: '-60px' }}
             transition={{ duration: 0.6 }}
-            className="relative my-6 sm:my-8"
+            className="relative my-4 sm:my-6 lg:col-span-7 lg:my-0"
           >
-            <TelemetrySimulator />
+            <TelemetrySimulator
+              variant="floating"
+              mapProps={{ className: 'h-60 sm:h-72 lg:h-[350px] xl:h-[390px]' }}
+            />
           </motion.div>
         </div>
       </div>

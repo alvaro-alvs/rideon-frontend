@@ -54,6 +54,10 @@ a,
 input {
   -webkit-tap-highlight-color: transparent;
 }
+.landing-shell {
+  width: 100%;
+  padding-inline: clamp(1.25rem, 4.5vw, 5.5rem);
+}
 .section-kicker {
   color: var(--primary);
   font-size: 0.7rem;
@@ -71,7 +75,7 @@ input {
 }
 .metric {
   display: block;
-  font-size: 1.75rem;
+  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
   font-weight: 800;
   line-height: 1;
 }

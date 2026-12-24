@@ -9,7 +9,7 @@ import { FooterSection } from "@/app/components/landing/footer-section";
 
 export default function Home() {
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground antialiased selection:bg-primary selection:text-white">
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground antialiased selection:bg-primary selection:text-white">
       <PublicHeader />
       <main>
         <HeroSection />

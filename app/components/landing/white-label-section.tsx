@@ -148,9 +148,6 @@ const capabilities = [
   { icon: Network, label: 'API & Webhooks abertos' },
 ];
 
-const cardBase =
-  'relative overflow-hidden rounded-[2rem] bg-gradient-to-b from-white/[0.045] to-white/[0.012] p-8 sm:p-10 transition-colors duration-500 hover:from-white/[0.06]';
-
 function useBrandCycle(interval = 3800) {
   const [index, setIndex] = useState(0);
   const reduce = useReducedMotion();
@@ -169,7 +166,7 @@ function BrandPreview() {
   const reduce = useReducedMotion();
 
   return (
-    <div className="relative mx-auto w-full max-w-[400px]">
+    <div className="relative mx-auto w-full max-w-[460px] lg:ml-auto lg:mr-0 lg:max-w-[520px]">
       <motion.div
         aria-hidden
         className="pointer-events-none absolute -inset-10 rounded-full blur-3xl"
@@ -178,7 +175,7 @@ function BrandPreview() {
       />
 
       {/* Interactive tenant / palette switcher */}
-      <div className="relative mb-3 flex items-center justify-between gap-1 rounded-2xl border border-white/[0.06] bg-[#141416]/85 p-1.5 backdrop-blur-md">
+      <div className="relative mb-3 grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.06] bg-[#141416]/85 p-1.5 backdrop-blur-md sm:flex sm:items-center sm:justify-between">
         {brands.map((b, i) => {
           const active = i === index;
           return (
@@ -444,7 +441,7 @@ function TelemetryVisual() {
   const stage = telemetryStages[stageIdx];
 
   return (
-    <div className="space-y-3 rounded-2xl border border-white/[0.06] bg-[#141416]/85 p-4">
+    <div className="space-y-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-4 backdrop-blur-md sm:p-5">
       {/* Live telemetry stream header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -639,7 +636,7 @@ export function WhiteLabelSection() {
         <div className="absolute inset-0 bg-[radial-gradient(#ffffff05_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" />
       </div>
 
-      <div className="mx-auto max-w-7xl px-5 lg:px-8">
+      <div className="landing-shell">
         {/* Heading */}
         <motion.div {...fadeUp} transition={{ duration: 0.7 }} className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-1.5 text-[0.7rem] font-bold uppercase tracking-[0.18em] text-primary">
@@ -694,30 +691,30 @@ export function WhiteLabelSection() {
           </motion.div>
         </motion.div>
 
-        {/* Bento */}
-        <div className="mt-16 grid gap-5 lg:mt-20 lg:grid-cols-3">
-          {/* White-label preview */}
+        {/* Floating Full-Width Bands */}
+        <div className="mt-16 lg:mt-20">
+          {/* Band 1: White-label preview */}
           <motion.div
             {...fadeUp}
             transition={{ duration: 0.6 }}
-            className={`${cardBase} grid items-center gap-10 lg:col-span-2 lg:grid-cols-2`}
+            className="grid items-center gap-10 border-t border-white/[0.07] py-12 lg:grid-cols-12 lg:gap-14 lg:py-16 xl:gap-20"
           >
-            <div>
+            <div className="lg:col-span-6">
               <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Palette className="size-5" />
               </span>
-              <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
                 Uma plataforma, infinitas marcas
               </h3>
-              <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Painel web, app mobile e notificações personalizados com seu logo, paleta e domínio. Seus clientes
                 enxergam apenas a sua marca.
               </p>
-              <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              <ul className="mt-8 grid max-w-xl gap-x-8 gap-y-2 sm:grid-cols-2">
                 {capabilities.map(({ icon: Icon, label }) => (
                   <li
                     key={label}
-                    className="flex items-center gap-3 rounded-2xl bg-white/[0.03] px-4 py-3 text-xs font-medium text-foreground/90 sm:text-sm"
+                    className="flex items-center gap-3 border-b border-white/[0.06] py-2.5 text-xs font-medium text-foreground/90 sm:text-sm"
                   >
                     <Icon className="size-4 shrink-0 text-primary" />
                     {label}
@@ -725,87 +722,108 @@ export function WhiteLabelSection() {
                 ))}
               </ul>
             </div>
-            <BrandPreview />
+            <div className="lg:col-span-6">
+              <BrandPreview />
+            </div>
           </motion.div>
 
-          {/* Tecnologia de ponta */}
-          <motion.div {...fadeUp} transition={{ duration: 0.6, delay: 0.1 }} className={`${cardBase} flex flex-col`}>
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-              <Cpu className="size-5" />
-            </span>
-            <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground">Tecnologia de ponta</h3>
-            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              Telemetria em tempo real, detecção inteligente de eventos e atualizações remotas (OTA) do hardware.
-            </p>
-            <div className="mt-auto pt-6">
-              <TelemetryVisual />
-              <div className="mt-4 flex flex-wrap gap-2">
-                {['4G / LTE-M', 'GNSS multi-constelação', 'IA embarcada'].map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-full bg-white/[0.04] px-3 py-1.5 text-[0.68rem] font-semibold text-muted-foreground"
-                  >
-                    {t}
+          {/* Band 2: Tecnologia de ponta + Disponibilidade 24/7 */}
+          <div className="grid gap-12 border-t border-white/[0.07] py-12 lg:grid-cols-12 lg:gap-14 lg:py-16 xl:gap-20">
+            <motion.div
+              {...fadeUp}
+              transition={{ duration: 0.6, delay: 0.08 }}
+              className="flex flex-col lg:col-span-7"
+            >
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Cpu className="size-5" />
+              </span>
+              <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                Tecnologia de ponta
+              </h3>
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Telemetria em tempo real, detecção inteligente de eventos e atualizações remotas (OTA) do hardware.
+              </p>
+              <div className="mt-8">
+                <TelemetryVisual />
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {['4G / LTE-M', 'GNSS multi-constelação', 'IA embarcada'].map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-full bg-white/[0.04] px-3 py-1.5 text-[0.68rem] font-semibold text-muted-foreground"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+
+            <motion.div
+              {...fadeUp}
+              transition={{ duration: 0.6, delay: 0.14 }}
+              className="flex flex-col justify-between border-t border-white/[0.07] pt-10 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-12 lg:pt-0 xl:pl-16"
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-400/10 text-emerald-400">
+                    <Activity className="size-5" />
                   </span>
-                ))}
+                  <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-3 py-1 text-[0.68rem] font-bold uppercase tracking-wider text-emerald-400">
+                    <span className="relative flex size-1.5">
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/70" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+                    </span>
+                    Operacional
+                  </span>
+                </div>
+                <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                  Disponibilidade 24/7
+                </h3>
+                <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  Arquitetura redundante com failover automático e monitoramento contínuo para sua operação nunca parar.
+                </p>
               </div>
-            </div>
-          </motion.div>
+              <div className="mt-10">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-5xl font-black tracking-tighter text-foreground sm:text-6xl">
+                    99,9%
+                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    SLA uptime
+                  </span>
+                </div>
+                <div className="mt-5">
+                  <UptimeBars />
+                </div>
+              </div>
+            </motion.div>
+          </div>
 
-          {/* Disponibilidade */}
-          <motion.div {...fadeUp} transition={{ duration: 0.6, delay: 0.15 }} className={`${cardBase} flex flex-col`}>
-            <div className="flex items-center justify-between">
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-400/10 text-emerald-400">
-                <Activity className="size-5" />
-              </span>
-              <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-3 py-1 text-[0.68rem] font-bold uppercase tracking-wider text-emerald-400">
-                <span className="relative flex size-1.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/70" />
-                  <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
-                </span>
-                Operacional
-              </span>
-            </div>
-            <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground">Disponibilidade 24/7</h3>
-            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              Arquitetura redundante com failover automático e monitoramento contínuo para sua operação nunca parar.
-            </p>
-            <div className="mt-auto pt-8">
-              <div className="flex items-baseline gap-2">
-                <span className="text-5xl font-black tracking-tighter text-foreground">99,9%</span>
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">SLA uptime</span>
-              </div>
-              <div className="mt-5">
-                <UptimeBars />
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Infraestrutura escalável */}
+          {/* Band 3: Infraestrutura escalável */}
           <motion.div
             {...fadeUp}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className={`${cardBase} grid items-end gap-10 lg:col-span-2 lg:grid-cols-2`}
+            transition={{ duration: 0.6, delay: 0.18 }}
+            className="grid items-end gap-10 border-t border-white/[0.07] pt-12 lg:grid-cols-12 lg:gap-14 lg:pt-16 xl:gap-20"
           >
-            <div>
+            <div className="lg:col-span-6">
               <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Server className="size-5" />
               </span>
-              <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              <h3 className="mt-6 text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
                 Infraestrutura que escala com você
               </h3>
-              <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Do primeiro veículo a milhares de dispositivos simultâneos. Processamento distribuído em nuvem,
                 autoescalonamento e dados isolados por tenant.
               </p>
-              <div className="mt-8 grid grid-cols-3 gap-3">
+              <div className="mt-8 grid max-w-lg grid-cols-3 gap-5 sm:gap-8">
                 {[
                   { value: '<1s', label: 'Latência' },
                   { value: '∞', label: 'Dispositivos' },
                   { value: 'Auto', label: 'Scaling' },
                 ].map((s) => (
-                  <div key={s.label} className="rounded-2xl bg-white/[0.03] px-4 py-4">
-                    <p className="text-xl font-black tracking-tight text-foreground">{s.value}</p>
+                  <div key={s.label} className="border-t border-white/[0.1] pt-3">
+                    <p className="text-xl font-black tracking-tight text-foreground sm:text-2xl">{s.value}</p>
                     <p className="mt-1 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
                       {s.label}
                     </p>
@@ -813,7 +831,7 @@ export function WhiteLabelSection() {
                 ))}
               </div>
             </div>
-            <div className="relative">
+            <div className="relative lg:col-span-6">
               <div className="mb-4 flex items-center gap-2 text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
                 <Zap className="size-3.5 text-primary" />
                 Carga processada em tempo real

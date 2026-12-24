@@ -17,7 +17,7 @@ export function PublicHeader() {
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-border/60 bg-background/85 backdrop-blur-xl">
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-5 lg:px-8">
+      <div className="landing-shell flex h-16 items-center justify-between sm:h-20">
         <RideOnLogo href="/" />
         <nav
           className="hidden items-center gap-8 md:flex"
@@ -72,10 +72,10 @@ export function PublicHeader() {
       </div>
       {open && (
         <nav
-          className="border-t border-border bg-background px-5 py-5 md:hidden"
+          className="border-t border-border bg-background md:hidden"
           aria-label="Navegação mobile"
         >
-          <div className="flex flex-col gap-2">
+          <div className="landing-shell flex flex-col gap-2 py-5">
             <Link
               href="/"
               className="mobile-nav-link"
