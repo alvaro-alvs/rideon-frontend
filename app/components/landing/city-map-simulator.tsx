@@ -30,6 +30,7 @@ export interface CityMapSimulatorProps {
   showLabels?: boolean;
   showHud?: boolean | CityMapHudConfig;
   trailHistoryMode?: boolean;
+  subtleAlert?: boolean;
   extraSvgOverlay?: ReactNode;
   extraHudOverlay?: ReactNode;
   className?: string;
@@ -56,6 +57,7 @@ export function CityMapSimulator({
   showLabels = true,
   showHud = true,
   trailHistoryMode = false,
+  subtleAlert = false,
   extraSvgOverlay,
   extraHudOverlay,
   className = 'h-64 sm:h-72 lg:h-80',
@@ -311,7 +313,11 @@ export function CityMapSimulator({
     <div
       ref={containerRef}
       className={`relative w-full overflow-hidden select-none bg-[#080c14] transition-colors duration-300 ${className} ${
-        isGeofenceBreached ? 'ring-2 ring-inset ring-red-500/90' : ''
+        isGeofenceBreached
+          ? subtleAlert
+            ? 'ring-1 ring-inset ring-red-500/40'
+            : 'ring-2 ring-inset ring-red-500/90'
+          : ''
       }`}
     >
       <CityMapBackdrop
@@ -572,8 +578,17 @@ export function CityMapSimulator({
         }`}
         aria-hidden="true"
       >
-        <div className="animate-map-alert-pulse absolute inset-0 border-[2.5px] border-red-500 shadow-[inset_0_0_34px_rgba(239,37,27,0.58)]" />
-        <TacticalCornerBrackets colorClass="border-red-500" sizeClass="size-3.5" />
+        <div
+          className={`animate-map-alert-pulse absolute inset-0 ${
+            subtleAlert
+              ? 'border border-red-500/45 shadow-[inset_0_0_24px_rgba(239,37,27,0.2)]'
+              : 'border-[2.5px] border-red-500 shadow-[inset_0_0_34px_rgba(239,37,27,0.58)]'
+          }`}
+        />
+        <TacticalCornerBrackets
+          colorClass={subtleAlert ? 'border-red-500/50' : 'border-red-500'}
+          sizeClass="size-3.5"
+        />
       </div>
 
       {/* Geofence Active / Breached Indicator Pill */}
@@ -581,7 +596,9 @@ export function CityMapSimulator({
         <div
           className={`pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.62rem] font-bold uppercase tracking-wider backdrop-blur-md transition-all duration-200 ${
             isGeofenceBreached
-              ? 'border-red-500 bg-red-950/90 text-red-200 shadow-[0_0_20px_rgba(239,37,27,0.5)]'
+              ? subtleAlert
+                ? 'border-red-500/50 bg-red-950/80 text-red-200 shadow-[0_0_12px_rgba(239,37,27,0.2)]'
+                : 'border-red-500 bg-red-950/90 text-red-200 shadow-[0_0_20px_rgba(239,37,27,0.5)]'
               : 'border-primary/40 bg-background/80 text-primary shadow-lg shadow-primary/10'
           }`}
         >

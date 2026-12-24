@@ -341,10 +341,14 @@ export function TelemetrySimulator({
     <div className={`relative ${className}`}>
       {/* Ambient Glow behind the mockup (pulses stronger when geofence is breached) */}
       <div
-        className={`pointer-events-none absolute -inset-2 z-0 rounded-2xl transition-all duration-300 blur-xl ${
-          isGeofenceBreached
-            ? 'bg-gradient-to-r from-red-600/35 via-primary/20 to-red-600/35 opacity-95'
-            : 'bg-gradient-to-r from-primary/20 via-transparent to-primary/10 opacity-70'
+        className={`pointer-events-none absolute -inset-2 z-0 rounded-2xl transition-all duration-500 ${
+          isFloating
+            ? isGeofenceBreached
+              ? 'bg-gradient-to-r from-red-600/12 via-primary/6 to-red-600/12 opacity-60 blur-2xl'
+              : 'bg-gradient-to-r from-primary/10 via-transparent to-primary/5 opacity-45 blur-2xl'
+            : isGeofenceBreached
+              ? 'bg-gradient-to-r from-red-600/35 via-primary/20 to-red-600/35 opacity-95 blur-xl'
+              : 'bg-gradient-to-r from-primary/20 via-transparent to-primary/10 opacity-70 blur-xl'
         }`}
       />
 
@@ -384,11 +388,27 @@ export function TelemetrySimulator({
             role="status"
             aria-live="polite"
           >
-            <div className="relative overflow-hidden rounded-xl border border-red-500/80 bg-[#140709]/95 px-3 py-2.5 shadow-[0_14px_34px_-6px_rgba(239,37,27,0.55)] backdrop-blur-md">
-              <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-red-500 to-transparent" />
+            <div
+              className={`relative overflow-hidden rounded-xl border px-3 py-2.5 backdrop-blur-md ${
+                isFloating
+                  ? 'border-red-500/45 bg-[#140709]/92 shadow-[0_12px_28px_-10px_rgba(0,0,0,0.7),0_0_18px_-4px_rgba(239,37,27,0.2)]'
+                  : 'border-red-500/80 bg-[#140709]/95 shadow-[0_14px_34px_-6px_rgba(239,37,27,0.55)]'
+              }`}
+            >
+              <div
+                className={`absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent to-transparent ${
+                  isFloating ? 'via-red-500/55' : 'via-red-500'
+                }`}
+              />
 
               <div className="flex items-start gap-2.5">
-                <span className="mt-0.5 flex size-7 flex-none items-center justify-center rounded-lg border border-red-500/40 bg-red-500/20 text-red-400 shadow-[0_0_12px_rgba(239,37,27,0.4)]">
+                <span
+                  className={`mt-0.5 flex size-7 flex-none items-center justify-center rounded-lg border text-red-400 ${
+                    isFloating
+                      ? 'border-red-500/30 bg-red-500/15 shadow-[0_0_8px_rgba(239,37,27,0.16)]'
+                      : 'border-red-500/40 bg-red-500/20 shadow-[0_0_12px_rgba(239,37,27,0.4)]'
+                  }`}
+                >
                   <BellRing className="size-3.5 animate-bounce" />
                 </span>
 
@@ -494,12 +514,13 @@ export function TelemetrySimulator({
           className={
             isFloating
               ? `overflow-hidden rounded-2xl border shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] transition-colors duration-300 ${
-                  isGeofenceBreached ? 'border-red-500/70' : 'border-white/[0.1]'
+                  isGeofenceBreached ? 'border-red-500/40' : 'border-white/[0.1]'
                 }`
               : ''
           }
         >
           <CityMapSimulator
+            subtleAlert={isFloating}
             {...mapProps}
             vehicleType={currentVehicle.type}
             vehiclePlate={currentVehicle.plate}
@@ -629,7 +650,9 @@ export function TelemetrySimulator({
                 } ${
                   isGeofenceActive
                     ? isGeofenceBreached
-                      ? 'border-red-500/70 bg-red-500/20 text-red-300 shadow-[0_0_15px_rgba(239,37,27,0.3)]'
+                      ? isFloating
+                        ? 'border-red-500/45 bg-red-500/12 text-red-300/90 shadow-[0_0_10px_rgba(239,37,27,0.12)]'
+                        : 'border-red-500/70 bg-red-500/20 text-red-300 shadow-[0_0_15px_rgba(239,37,27,0.3)]'
                       : 'border-primary/40 bg-primary/10 text-primary'
                     : 'border-border bg-secondary text-muted-foreground hover:text-foreground'
                 }`}
