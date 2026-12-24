@@ -32,6 +32,10 @@ export interface GoogleMapViewProps {
   pinVisible?: boolean;
   /** Identificador do alvo monitorado (ex.: selectedVehicleId) para animar voo de câmera sem recarregar o mapa. */
   transitionKey?: string | number;
+  /** Quando true e o mapa iniciar vazio (pinVisible=false), anima voo/zoom até o primeiro veículo ao revelar. */
+  animateOnFirstReveal?: boolean;
+  /** Zoom inicial exibido enquanto o mapa está vazio aguardando coordenadas (padrão 11). */
+  emptyZoom?: number;
   /** Contador incremental para disparar animação momentânea do Pin + varredura de radar. */
   radarScanTrigger?: number;
   /** Se false, impede panTo automático quando `position` muda (útil após fitBounds de trajeto). */
@@ -217,6 +221,8 @@ function GoogleMapViewInner({
   markerTitle,
   pinVisible = true,
   transitionKey,
+  animateOnFirstReveal = false,
+  emptyZoom = 11,
   radarScanTrigger,
   followPosition = true,
   fitBoundsPoints = null,
@@ -251,12 +257,28 @@ function GoogleMapViewInner({
   const prevFitBoundsTriggerRef = useRef<number | undefined>(fitBoundsTrigger);
 
   const onMapClickRef = useRef(onMapClick);
-  const initialPropsRef = useRef({ position, zoom, interactive, gestureHandling });
+  const initialPropsRef = useRef({
+    position,
+    zoom,
+    emptyZoom,
+    pinVisible,
+    animateOnFirstReveal,
+    interactive,
+    gestureHandling,
+  });
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
-    initialPropsRef.current = { position, zoom, interactive, gestureHandling };
-  }, [onMapClick, position, zoom, interactive, gestureHandling]);
+    initialPropsRef.current = {
+      position,
+      zoom,
+      emptyZoom,
+      pinVisible,
+      animateOnFirstReveal,
+      interactive,
+      gestureHandling,
+    };
+  }, [onMapClick, position, zoom, emptyZoom, pinVisible, animateOnFirstReveal, interactive, gestureHandling]);
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -306,17 +328,21 @@ function GoogleMapViewInner({
         const {
           position: initPos,
           zoom: initZoom,
+          emptyZoom: initEmptyZoom,
+          pinVisible: initPinVisible,
+          animateOnFirstReveal: initAnimateFirst,
           interactive: initInteractive,
           gestureHandling: initGestureHandling,
         } = initialPropsRef.current;
         const hasValidInitial = isValidCoordinate(initPos.latitude, initPos.longitude);
+        const startAsEmpty = initAnimateFirst && !initPinVisible;
         const center = hasValidInitial
           ? { lat: initPos.latitude, lng: initPos.longitude }
           : { lat: -23.5505, lng: -46.6333 };
 
         const map = new google.maps.Map(mapRef.current, {
           center,
-          zoom: initZoom ?? (hasValidInitial ? 16 : 11),
+          zoom: startAsEmpty ? initEmptyZoom : initZoom ?? (hasValidInitial ? 16 : initEmptyZoom),
           backgroundColor: "#0f0f12",
           styles: darkMapStyle,
           disableDefaultUI: !initInteractive,
@@ -341,7 +367,7 @@ function GoogleMapViewInner({
 
         googleMapInstance.current = map;
         polylineInstance.current = polyline;
-        hasInitializedCameraRef.current = hasValidInitial;
+        hasInitializedCameraRef.current = startAsEmpty ? false : hasValidInitial;
         setMapReady(true);
       })
       .catch((err: unknown) => {
@@ -539,17 +565,22 @@ function GoogleMapViewInner({
       circleInstance.current = null;
     }
 
-    // Primeiro posicionamento válido caso o mapa tenha iniciado em coordenada neutra
+    // Primeiro posicionamento válido caso o mapa tenha iniciado vazio/neutro
+    let forceFlightFromEmpty = false;
     if (!hasInitializedCameraRef.current) {
       hasInitializedCameraRef.current = true;
-      map.setCenter(targetLatLng);
-      map.setZoom(targetZoom);
-      modernPinOverlayRef.current?.triggerBurst();
-      return;
+      if (animateOnFirstReveal) {
+        forceFlightFromEmpty = true;
+      } else {
+        map.setCenter(targetLatLng);
+        map.setZoom(targetZoom);
+        modernPinOverlayRef.current?.triggerBurst();
+        return;
+      }
     }
 
-    // Troca de veículo ou acionamento explícito do radar: voo suave até a região + Pin 2D + Radar momentâneo
-    if (shouldAnimateSwitch) {
+    // Troca de veículo, revelação inicial do mapa vazio ou acionamento do radar: voo suave até a região + Pin 2D + Radar momentâneo
+    if (shouldAnimateSwitch || forceFlightFromEmpty) {
       if (cameraRafRef.current) {
         cancelAnimationFrame(cameraRafRef.current);
         cameraRafRef.current = 0;
@@ -570,7 +601,7 @@ function GoogleMapViewInner({
       );
 
       // Mesma posição ou muito próximo: centraliza e aguarda a câmera estabilizar antes do radar
-      if (distMeters < 35) {
+      if (distMeters < 35 && !forceFlightFromEmpty) {
         if (map.getZoom() !== targetZoom) {
           map.setZoom(targetZoom);
         }
@@ -580,6 +611,33 @@ function GoogleMapViewInner({
           arrivalBurstTimeoutRef.current = null;
           modernPinOverlayRef.current?.triggerBurst();
         }, shortSettleMs);
+        return;
+      }
+
+      if (distMeters < 35 && forceFlightFromEmpty) {
+        map.setCenter(targetLatLng);
+        const startZoom = map.getZoom() ?? emptyZoom;
+        const zoomDurationMs = 760;
+        const startTime = performance.now();
+        const stepZoom = (now: number) => {
+          const rawProgress = Math.min(1, (now - startTime) / zoomDurationMs);
+          const eased = easeInOutCubic(rawProgress);
+          const nextZoom = startZoom + (targetZoom - startZoom) * eased;
+          if (Math.abs((map.getZoom() ?? startZoom) - nextZoom) >= 0.25 || rawProgress >= 1) {
+            map.setZoom(Math.round(nextZoom * 2) / 2);
+          }
+          if (rawProgress < 1) {
+            cameraRafRef.current = requestAnimationFrame(stepZoom);
+          } else {
+            cameraRafRef.current = 0;
+            map.setZoom(targetZoom);
+            arrivalBurstTimeoutRef.current = setTimeout(() => {
+              arrivalBurstTimeoutRef.current = null;
+              modernPinOverlayRef.current?.triggerBurst();
+            }, 140);
+          }
+        };
+        cameraRafRef.current = requestAnimationFrame(stepZoom);
         return;
       }
 
@@ -650,6 +708,8 @@ function GoogleMapViewInner({
     markerTitle,
     pinVisible,
     transitionKey,
+    animateOnFirstReveal,
+    emptyZoom,
     radarScanTrigger,
     followPosition,
     showCircle,

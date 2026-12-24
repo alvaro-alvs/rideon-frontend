@@ -17,6 +17,7 @@ import {
   Clock,
   Cpu,
   Gauge,
+  Loader2,
   Power,
   Radio,
   Sparkles,
@@ -50,6 +51,9 @@ export interface FleetVehicleSelectorProps {
   activeTelemetry?: TelemetryPoint | null;
   onSelectVehicle: (vehicleId: string) => void;
   isFleetUser?: boolean;
+  isStreaming?: boolean;
+  streamLoaded?: number;
+  streamTotal?: number | null;
 }
 
 const MercosulPlatePill = memo(function MercosulPlatePill({
@@ -98,7 +102,7 @@ const MercosulPlatePill = memo(function MercosulPlatePill({
             ? "ligado"
             : "desligado"
       }, pontuação ${item.score}`}
-      className={`group relative flex w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-[transform,border-color,background-color] duration-150 cursor-pointer focus:outline-none ${
+      className={`animate-vehicle-pill-in group relative flex w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-[transform,border-color,background-color] duration-150 cursor-pointer focus:outline-none ${
         item.hasCommunicationFailure
           ? "border-amber-400/65 bg-gradient-to-b from-amber-500/[0.20] via-amber-950/75 to-amber-950/95 hover:border-amber-300"
           : item.isIgnitionOn
@@ -366,6 +370,9 @@ export function FleetVehicleSelector({
   activeTelemetry,
   onSelectVehicle,
   isFleetUser = false,
+  isStreaming = false,
+  streamLoaded = 0,
+  streamTotal = null,
 }: FleetVehicleSelectorProps) {
   const [showAll, setShowAll] = useState(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
@@ -474,9 +481,21 @@ export function FleetVehicleSelector({
     };
   }, [tooltip]);
 
-  if (rankedVehicles.length === 0) {
+  if (rankedVehicles.length === 0 && !isStreaming) {
     return null;
   }
+
+  const pendingSkeletonCount = isStreaming
+    ? Math.max(
+        1,
+        Math.min(
+          4,
+          streamTotal !== null
+            ? Math.max(0, Math.min(streamTotal, DEFAULT_VISIBLE_COUNT) - visibleVehicles.length)
+            : 3,
+        ),
+      )
+    : 0;
 
   return (
     <div className="rounded-2xl border border-border/70 bg-background/40 p-3.5 sm:p-4 space-y-3.5">
@@ -506,6 +525,15 @@ export function FleetVehicleSelector({
               <Sparkles className="size-2.5 text-primary" />
               Ordem por pontuação
             </span>
+
+            {isStreaming && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                <Loader2 className="size-2.5 animate-spin" />
+                {streamTotal !== null
+                  ? `Carregando ${streamLoaded}/${streamTotal}`
+                  : "Carregando veículos..."}
+              </span>
+            )}
           </div>
 
           <p className="text-[11px] text-muted-foreground">
@@ -542,6 +570,20 @@ export function FleetVehicleSelector({
             />
           );
         })}
+
+        {Array.from({ length: pendingSkeletonCount }).map((_, idx) => (
+          <div
+            key={`pill-skeleton-${idx}`}
+            aria-hidden="true"
+            className="flex h-[60px] w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-secondary/30"
+          >
+            <div className="h-[15px] w-full bg-[#003399]/35 rideon-shimmer" />
+            <div className="flex flex-col gap-1.5 px-2.5 py-2">
+              <div className="h-3 w-16 rounded bg-white/10 rideon-shimmer" />
+              <div className="h-2.5 w-24 rounded bg-white/5 rideon-shimmer" />
+            </div>
+          </div>
+        ))}
 
         {rankedVehicles.length > DEFAULT_VISIBLE_COUNT && (
           <button

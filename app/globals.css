@@ -528,6 +528,42 @@ input {
   animation: rideon-step-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes rideon-vehicle-pill-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-vehicle-pill-in {
+  animation: rideon-vehicle-pill-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes rideon-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.rideon-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 25%,
+    rgba(255, 255, 255, 0.08) 50%,
+    rgba(255, 255, 255, 0.03) 75%
+  );
+  background-size: 200% 100%;
+  animation: rideon-shimmer 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rideon-nav-progress-bar {
     animation: none;
@@ -535,7 +571,9 @@ input {
     width: 100%;
     opacity: 0.7;
   }
-  .animate-step-enter {
+  .animate-step-enter,
+  .animate-vehicle-pill-in,
+  .rideon-shimmer {
     animation: none;
   }
 }

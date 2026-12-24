@@ -141,8 +141,11 @@ export default function DashboardPage() {
     selectedVehicleId,
     setSelectedVehicleId,
     isLoading,
+    isStreaming,
+    streamLoaded,
+    streamTotal,
     refresh,
-  } = useMotorcycle();
+  } = useMotorcycle({ stream: true, itemDelayMs: 85 });
 
   const locationState = useMotorcycleLocation(motorcycle?.id, {
     pollIntervalMs: 12_000,
@@ -153,7 +156,7 @@ export default function DashboardPage() {
     telemetryById: fleetTelemetryById,
     refresh: refreshFleetTelemetry,
   } = useFleetTelemetry({
-    enabled: !isMapModalOpen && (isFleetUser || motorcycles.length > 1),
+    enabled: !isMapModalOpen && Boolean(motorcycle?.id) && (isFleetUser || motorcycles.length > 1),
     pollIntervalMs: 15_000,
   });
 
@@ -473,7 +476,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Organized Fleet & Multi-Vehicle Selector (Score-ordered Mercosul Pills + Tenant Combobox) */}
-          {(isMultiVehiclePlan || (isFleetUser && hasVehicle)) && (
+          {(isMultiVehiclePlan || (isFleetUser && (hasVehicle || isLoading || isStreaming))) && (
             <FleetVehicleSelector
               motorcycles={motorcycles}
               telemetryById={fleetTelemetryById}
@@ -481,6 +484,9 @@ export default function DashboardPage() {
               activeTelemetry={locationState.status === "ok" ? locationState.data : null}
               onSelectVehicle={handleSelectVehicle}
               isFleetUser={isFleetUser}
+              isStreaming={isLoading || isStreaming}
+              streamLoaded={streamLoaded}
+              streamTotal={streamTotal}
             />
           )}
 
@@ -530,6 +536,8 @@ export default function DashboardPage() {
                 markerTitle={motorcycleModel || "Veículo monitorado"}
                 pinVisible={Boolean(activePosition)}
                 transitionKey={vehicleTransitionKey}
+                animateOnFirstReveal
+                emptyZoom={11}
                 radarScanTrigger={radarScanTrigger}
                 showCircle={false}
                 zoom={16}
@@ -543,6 +551,18 @@ export default function DashboardPage() {
               <div className="pointer-events-none absolute top-4 left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-primary/50 bg-background/90 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary backdrop-blur-md shadow-lg animate-in fade-in duration-150">
                 <Radar className="size-3.5 animate-spin" />
                 <span>Varredura Radar • Foco Ativo</span>
+              </div>
+            )}
+
+            {/* Indicador sutil enquanto o mapa vazio aguarda a primeira coordenada */}
+            {!activePosition && (isLoading || isStreaming || isFetchingInitialCoords) && (
+              <div className="pointer-events-none absolute top-4 left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-md shadow-lg animate-step-enter">
+                <Radar className="size-3.5 animate-spin text-primary" />
+                <span>
+                  {isLoading && !hasVehicle
+                    ? "Carregando mapa e localizando veículo..."
+                    : "Localizando veículo selecionado..."}
+                </span>
               </div>
             )}
 
@@ -561,7 +581,7 @@ export default function DashboardPage() {
             </div>
 
             {hasVehicle ? (
-              <div className="pointer-events-auto absolute bottom-5 left-5 z-10 max-w-md rounded-xl border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md">
+              <div className="animate-step-enter pointer-events-auto absolute bottom-5 left-5 z-10 max-w-md rounded-xl border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-2">
                     {activePosition ? (
@@ -617,6 +637,18 @@ export default function DashboardPage() {
                   </p>
                 )}
               </div>
+            ) : isLoading || isStreaming ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-5 left-5 z-10 w-[260px] rounded-xl border border-border/70 bg-background/85 p-4 shadow-xl backdrop-blur-md space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-3 w-28 rounded bg-white/10 rideon-shimmer" />
+                  <div className="h-4 w-16 rounded bg-white/10 rideon-shimmer" />
+                </div>
+                <div className="h-4 w-40 rounded bg-white/10 rideon-shimmer" />
+                <div className="h-2.5 w-48 rounded bg-white/5 rideon-shimmer" />
+              </div>
             ) : (
               <Link
                 href="/dashboard/vehicles"
@@ -639,8 +671,8 @@ export default function DashboardPage() {
           </section>
 
           {/* Protection Action Bar (Directly integrated below the map) */}
-          {hasVehicle && motorcycle?.id && (
-            <div className="rounded-xl border border-border/70 bg-background/50 p-3.5 space-y-3">
+          {hasVehicle && motorcycle?.id ? (
+            <div className="animate-step-enter rounded-xl border border-border/70 bg-background/50 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Lock className="size-4 text-primary" />
@@ -706,7 +738,19 @@ export default function DashboardPage() {
                 </div>
               )}
             </div>
-          )}
+          ) : isLoading ? (
+            <div
+              aria-hidden="true"
+              className="rounded-xl border border-border/60 bg-background/40 p-3.5 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="h-4 w-44 rounded bg-white/10 rideon-shimmer" />
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-28 rounded-xl bg-white/5 rideon-shimmer" />
+                <div className="h-8 w-36 rounded-xl bg-white/5 rideon-shimmer" />
+                <div className="h-8 w-24 rounded-xl bg-white/5 rideon-shimmer" />
+              </div>
+            </div>
+          ) : null}
 
           {/* Telemetry KPI Strip */}
           <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
@@ -715,12 +759,21 @@ export default function DashboardPage() {
                 <Activity className="size-4 text-primary" />
                 <span className="text-xs font-medium text-muted-foreground">Velocidade Atual</span>
               </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
-                {speed}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {speed === "0 km/h" ? "Veículo estacionado" : "Em deslocamento"}
-              </p>
+              {isLoading ? (
+                <div className="mt-2 space-y-1.5" aria-hidden="true">
+                  <div className="h-8 w-24 rounded bg-white/10 rideon-shimmer" />
+                  <div className="h-3 w-32 rounded bg-white/5 rideon-shimmer" />
+                </div>
+              ) : (
+                <>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                    {speed}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {speed === "0 km/h" ? "Veículo estacionado" : "Em deslocamento"}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="py-1">
@@ -728,12 +781,21 @@ export default function DashboardPage() {
                 <BatteryCharging className="size-4 text-emerald-400" />
                 <span className="text-xs font-medium text-muted-foreground">Bateria</span>
               </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-emerald-400">
-                {battery}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {hasVehicle ? "Telemetria de alimentação" : "Aguardando sinal"}
-              </p>
+              {isLoading ? (
+                <div className="mt-2 space-y-1.5" aria-hidden="true">
+                  <div className="h-8 w-20 rounded bg-white/10 rideon-shimmer" />
+                  <div className="h-3 w-36 rounded bg-white/5 rideon-shimmer" />
+                </div>
+              ) : (
+                <>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-emerald-400">
+                    {battery}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {hasVehicle ? "Telemetria de alimentação" : "Aguardando sinal"}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="py-1">
@@ -745,32 +807,39 @@ export default function DashboardPage() {
                 )}
                 <span className="text-xs font-medium text-muted-foreground">Ignição</span>
               </div>
-              <p
-                className={`mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight ${
-                  activeCommunicationFailure
-                    ? "text-amber-400"
-                    : isIgnitionOn
-                      ? "text-emerald-400"
-                      : "text-amber-400"
-                }`}
-              >
-                {isLoading
-                  ? "..."
-                  : hasVehicle
-                    ? activeCommunicationFailure
-                      ? "Sem sinal"
-                      : isIgnitionOn
-                        ? "Ligada"
-                        : "Desligada"
-                    : "--"}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {activeCommunicationFailure
-                  ? "Aguardando atualização de sinal"
-                  : activeAnchor
-                    ? "Âncora virtual armada (60m)"
-                    : `${activeFenceCount} cercas ativas`}
-              </p>
+              {isLoading ? (
+                <div className="mt-2 space-y-1.5" aria-hidden="true">
+                  <div className="h-8 w-24 rounded bg-white/10 rideon-shimmer" />
+                  <div className="h-3 w-28 rounded bg-white/5 rideon-shimmer" />
+                </div>
+              ) : (
+                <>
+                  <p
+                    className={`mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight ${
+                      activeCommunicationFailure
+                        ? "text-amber-400"
+                        : isIgnitionOn
+                          ? "text-emerald-400"
+                          : "text-amber-400"
+                    }`}
+                  >
+                    {hasVehicle
+                      ? activeCommunicationFailure
+                        ? "Sem sinal"
+                        : isIgnitionOn
+                          ? "Ligada"
+                          : "Desligada"
+                      : "--"}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {activeCommunicationFailure
+                      ? "Aguardando atualização de sinal"
+                      : activeAnchor
+                        ? "Âncora virtual armada (60m)"
+                        : `${activeFenceCount} cercas ativas`}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="py-1">
@@ -778,14 +847,23 @@ export default function DashboardPage() {
                 <Radio className="size-4 text-sky-400" />
                 <span className="text-xs font-medium text-muted-foreground">Rastreador</span>
               </div>
-              <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-sky-400">
-                {hasVehicle ? (motorcycle?.device?.status === "active" ? "Online" : "Vinculado") : "--"}
-              </p>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground truncate">
-                {motorcycle?.device?.serial_number
-                  ? `IMEI ${motorcycle.device.serial_number}`
-                  : "Conexão IoT criptografada"}
-              </p>
+              {isLoading ? (
+                <div className="mt-2 space-y-1.5" aria-hidden="true">
+                  <div className="h-8 w-20 rounded bg-white/10 rideon-shimmer" />
+                  <div className="h-3 w-36 rounded bg-white/5 rideon-shimmer" />
+                </div>
+              ) : (
+                <>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-sky-400">
+                    {hasVehicle ? (motorcycle?.device?.status === "active" ? "Online" : "Vinculado") : "--"}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground truncate">
+                    {motorcycle?.device?.serial_number
+                      ? `IMEI ${motorcycle.device.serial_number}`
+                      : "Conexão IoT criptografada"}
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>
