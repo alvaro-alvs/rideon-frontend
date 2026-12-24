@@ -22,7 +22,6 @@ import {
   Radio,
   Sparkles,
   User,
-  Zap,
 } from "lucide-react";
 
 import type { Motorcycle } from "@/hooks/use-motorcycle";
@@ -56,22 +55,35 @@ export interface FleetVehicleSelectorProps {
   streamTotal?: number | null;
 }
 
+function getPlateStripLabel(vehicle: {
+  nickname?: string | null;
+  model?: string | null;
+  brand?: string | null;
+}): string {
+  const nickname = (vehicle.nickname ?? "").trim();
+  if (nickname) return nickname;
+  const model = (vehicle.model ?? "").trim();
+  if (model) return model;
+  const brand = (vehicle.brand ?? "").trim();
+  if (brand) return brand;
+  return "BRASIL";
+}
+
 const MercosulPlatePill = memo(function MercosulPlatePill({
   item,
-  rank,
   isSelected,
   onSelect,
   onHoverStart,
   onHoverEnd,
 }: {
   item: RankedFleetVehicle;
-  rank: number;
   isSelected: boolean;
   onSelect: (vehicleId: string) => void;
   onHoverStart: (item: RankedFleetVehicle, el: HTMLButtonElement) => void;
   onHoverEnd: () => void;
 }) {
   const btnRef = useRef<HTMLButtonElement>(null);
+  const headerLabel = getPlateStripLabel(item.vehicle);
 
   const handleEnter = useCallback(() => {
     if (btnRef.current) {
@@ -102,100 +114,44 @@ const MercosulPlatePill = memo(function MercosulPlatePill({
             ? "ligado"
             : "desligado"
       }, pontuação ${item.score}`}
-      className={`animate-vehicle-pill-in group relative flex w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-[transform,border-color,background-color] duration-150 cursor-pointer focus:outline-none ${
+      className={`animate-vehicle-pill-in group relative inline-flex w-[106px] sm:w-[114px] shrink-0 flex-col overflow-hidden rounded-lg border text-left transition-[transform,border-color,background-color] duration-150 cursor-pointer focus:outline-none ${
         item.hasCommunicationFailure
-          ? "border-amber-400/65 bg-gradient-to-b from-amber-500/[0.20] via-amber-950/75 to-amber-950/95 hover:border-amber-300"
+          ? "border-amber-400/60 bg-amber-950/60 hover:border-amber-300/80"
           : item.isIgnitionOn
-            ? "border-emerald-400/65 bg-gradient-to-b from-emerald-500/[0.20] via-emerald-950/75 to-emerald-950/95 hover:border-emerald-300"
-            : "border-border/85 bg-gradient-to-b from-neutral-900/95 to-neutral-950 hover:border-neutral-600 hover:bg-neutral-900"
+            ? "border-emerald-400/60 bg-emerald-950/55 hover:border-emerald-300/80"
+            : "border-border/80 bg-neutral-950/90 hover:border-neutral-600 hover:bg-neutral-900"
       } ${
         isSelected
-          ? "ring-2 ring-primary ring-offset-2 ring-offset-card scale-[1.02] z-10"
+          ? "ring-2 ring-primary ring-offset-1 ring-offset-card z-10"
           : "hover:-translate-y-0.5"
       }`}
     >
       {/* Mercosul Top Blue Strip */}
-      <div
-        className={`flex w-full items-center justify-between px-2 py-[3px] text-white ${
-          item.hasCommunicationFailure
-            ? "bg-gradient-to-r from-[#003399] via-[#0044bb] to-[#b45309]"
-            : item.isIgnitionOn
-              ? "bg-gradient-to-r from-[#003399] via-[#0044bb] to-[#047857]"
-              : "bg-[#003399]"
-        }`}
-      >
-        <span className="text-[7px] font-black tracking-[0.14em] uppercase opacity-90">
-          BRASIL
+      <div className="flex w-full items-center justify-between gap-1 bg-[#003399] px-1.5 py-[2px] text-white">
+        <span className="min-w-0 flex-1 truncate text-[8px] font-bold leading-tight tracking-[0.05em] uppercase text-white/95">
+          {headerLabel}
         </span>
 
-        <span className="flex items-center gap-1">
-          {item.hasCommunicationFailure ? (
-            <>
-              <AlertTriangle className="size-2.5 text-amber-300" />
-              <span className="size-1.5 rounded-full bg-amber-300" />
-            </>
-          ) : item.isIgnitionOn ? (
-            <>
-              <Zap className="size-2.5 text-emerald-300 fill-emerald-300" />
-              <span className="size-1.5 rounded-full bg-emerald-300" />
-            </>
-          ) : (
-            <span className="font-mono text-[8px] font-bold text-white/70">
-              #{rank}
-            </span>
-          )}
-        </span>
+        {item.hasCommunicationFailure ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-amber-300" />
+        ) : item.isIgnitionOn ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-emerald-300" />
+        ) : null}
       </div>
 
       {/* Mercosul Plate Body */}
-      <div className="flex flex-col px-2.5 py-2">
-        <div className="flex items-center justify-between gap-1">
-          <span
-            className={`font-mono text-[13px] font-black tracking-[0.12em] leading-none ${
-              item.hasCommunicationFailure
-                ? "text-amber-100"
-                : item.isIgnitionOn
-                  ? "text-emerald-100"
-                  : "text-foreground"
-            }`}
-          >
-            {item.plate}
-          </span>
-          <span
-            className={`rounded px-1 py-[1px] font-mono text-[9px] font-bold leading-tight ${
-              item.hasCommunicationFailure
-                ? "bg-amber-400/20 text-amber-200"
-                : item.isIgnitionOn
-                  ? "bg-emerald-400/20 text-emerald-200"
-                  : "bg-white/5 text-muted-foreground"
-            }`}
-          >
-            {item.score}
-          </span>
-        </div>
-
-        <div className="mt-1 flex items-center justify-between gap-1">
-          <span
-            className={`truncate text-[10px] font-semibold leading-tight ${
-              item.hasCommunicationFailure
-                ? "text-amber-200/90"
-                : item.isIgnitionOn
-                  ? "text-emerald-200/90"
-                  : "text-muted-foreground"
-            }`}
-          >
-            {item.displayName}
-          </span>
-          {item.hasCommunicationFailure ? (
-            <span className="shrink-0 text-[9px] font-bold text-amber-300">
-              Sem sinal
-            </span>
-          ) : item.isIgnitionOn && item.isMoving ? (
-            <span className="shrink-0 font-mono text-[9px] font-bold text-emerald-300">
-              {Math.round(item.speed)}km/h
-            </span>
-          ) : null}
-        </div>
+      <div className="flex items-center justify-center px-2 py-1.5">
+        <span
+          className={`font-mono text-[13px] font-black leading-none tracking-[0.12em] tabular-nums ${
+            item.hasCommunicationFailure
+              ? "text-amber-100"
+              : item.isIgnitionOn
+                ? "text-emerald-100"
+                : "text-foreground"
+          }`}
+        >
+          {item.plate}
+        </span>
       </div>
     </button>
   );
@@ -389,14 +345,6 @@ export function FleetVehicleSelector({
     [motorcycles, telemetryById, selectedVehicleId, activeTelemetry, isFleetUser],
   );
 
-  const rankById = useMemo(() => {
-    const map = new Map<string, number>();
-    for (let i = 0; i < rankedVehicles.length; i += 1) {
-      map.set(rankedVehicles[i].id, i + 1);
-    }
-    return map;
-  }, [rankedVehicles]);
-
   const handleSelectPlate = useCallback(
     (vehicleId: string) => {
       setTooltip(null);
@@ -553,16 +501,14 @@ export function FleetVehicleSelector({
         />
       </div>
 
-      {/* Mercosul Plate Pills ordered by score */}
-      <div className="flex flex-wrap items-stretch gap-2.5">
+      {/* Mercosul Plate Badges ordered by score */}
+      <div className="flex flex-wrap items-stretch gap-2">
         {visibleVehicles.map((item) => {
-          const rankIndex = rankById.get(item.id) ?? 1;
           const isSelected = item.id === (selectedVehicleId ?? "");
           return (
             <MercosulPlatePill
               key={item.id}
               item={item}
-              rank={rankIndex}
               isSelected={isSelected}
               onSelect={handleSelectPlate}
               onHoverStart={handleHoverStart}
@@ -575,12 +521,11 @@ export function FleetVehicleSelector({
           <div
             key={`pill-skeleton-${idx}`}
             aria-hidden="true"
-            className="flex h-[60px] w-[134px] sm:w-[144px] shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-secondary/30"
+            className="flex h-[41px] w-[106px] sm:w-[114px] shrink-0 flex-col overflow-hidden rounded-lg border border-border/50 bg-secondary/30"
           >
-            <div className="h-[15px] w-full bg-[#003399]/35 rideon-shimmer" />
-            <div className="flex flex-col gap-1.5 px-2.5 py-2">
+            <div className="h-[13px] w-full bg-[#003399]/35 rideon-shimmer" />
+            <div className="flex flex-1 items-center justify-center px-2">
               <div className="h-3 w-16 rounded bg-white/10 rideon-shimmer" />
-              <div className="h-2.5 w-24 rounded bg-white/5 rideon-shimmer" />
             </div>
           </div>
         ))}
@@ -589,7 +534,7 @@ export function FleetVehicleSelector({
           <button
             type="button"
             onClick={() => setShowAll((prev) => !prev)}
-            className="inline-flex min-h-[58px] items-center justify-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-secondary/40 px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/50 hover:bg-secondary/80 hover:text-foreground cursor-pointer"
+            className="inline-flex min-h-[41px] items-center justify-center gap-1 rounded-lg border border-dashed border-border/80 bg-secondary/40 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:border-primary/50 hover:bg-secondary/80 hover:text-foreground cursor-pointer"
           >
             {showAll ? (
               <>
