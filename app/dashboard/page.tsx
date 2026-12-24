@@ -23,8 +23,16 @@ import {
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
 import { ReverseAddress } from "@/app/components/reverse-address";
-import { GoogleMapView } from "@/app/dashboard/components/google-map-view";
+import { GoogleMapView, type FleetMapMarkerItem, type FleetMarkerRealtimePatch } from "@/app/dashboard/components/google-map-view";
 import { FleetVehicleSelector } from "@/app/dashboard/components/fleet-vehicle-selector";
+import { rankFleetVehicles } from "@/app/dashboard/components/fleet-vehicle-scoring";
+import {
+  DEFAULT_FLEET_MAP_CONFIG,
+  FleetMapControls,
+  loadFleetMapConfig,
+  saveFleetMapConfig,
+  type FleetMapConfig,
+} from "@/app/dashboard/components/fleet-map-controls";
 
 const LiveTelemetryModal = dynamic(
   () =>
@@ -58,7 +66,7 @@ const FirstLoginPasswordModal = dynamic(
   { ssr: false },
 );
 import { useMotorcycleLocation } from "@/hooks/use-motorcycle-location";
-import { useFleetTelemetry } from "@/hooks/use-fleet-telemetry";
+import { useFleetTelemetry, type FleetVehicleTelemetry } from "@/hooks/use-fleet-telemetry";
 import { useMotorcycle } from "@/hooks/use-motorcycle";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { formatVehicleDisplayName } from "@/lib/vehicle-display";
@@ -125,6 +133,12 @@ export default function DashboardPage() {
   const radarScanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const protectionAbortRef = useRef<AbortController | null>(null);
 
+  // Configurable multi-vehicle live fleet map state (hydrated from localStorage on client)
+  const [fleetMapConfig, setFleetMapConfig] = useState<FleetMapConfig>(DEFAULT_FLEET_MAP_CONFIG);
+  const [fleetFitBoundsTrigger, setFleetFitBoundsTrigger] = useState(0);
+  const fleetAutoFittedRef = useRef(false);
+  const fleetRealtimeUpdaterRef = useRef<((patches: FleetMarkerRealtimePatch[]) => void) | null>(null);
+
   const router = useRouter();
   const currentUser = useCurrentUser();
   const { tenant } = useTenant();
@@ -152,12 +166,63 @@ export default function DashboardPage() {
     enabled: !isMapModalOpen,
   });
 
+  const isFleetMultiMode = isFleetUser && fleetMapConfig.multiVehicle;
+
+  // Hydrate persisted fleet map config once on client without hydration mismatch
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setFleetMapConfig(loadFleetMapConfig());
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const handleFleetMapConfigChange = useCallback((next: FleetMapConfig) => {
+    setFleetMapConfig(next);
+    saveFleetMapConfig(next);
+  }, []);
+
+  const handleRealtimeFleetBatch = useCallback((updates: FleetVehicleTelemetry[]) => {
+    const updater = fleetRealtimeUpdaterRef.current;
+    if (!updater || updates.length === 0) return;
+
+    const patches: FleetMarkerRealtimePatch[] = [];
+    for (const item of updates) {
+      if (!item.position || !isValidCoordinate(item.position.latitude, item.position.longitude)) {
+        continue;
+      }
+      const speed =
+        typeof item.motion?.speed === "number" && Number.isFinite(item.motion.speed)
+          ? Math.max(0, item.motion.speed)
+          : undefined;
+      const isMoving = speed !== undefined ? speed > 2 : undefined;
+      const isIgnitionOn =
+        item.device?.ignition !== undefined
+          ? Boolean(item.device.ignition)
+          : isMoving;
+      patches.push({
+        id: item.motorcycle_id,
+        latitude: item.position.latitude,
+        longitude: item.position.longitude,
+        heading: item.motion?.heading,
+        speed,
+        isMoving,
+        isIgnitionOn,
+      });
+    }
+    if (patches.length > 0) {
+      updater(patches);
+    }
+  }, []);
+
   const {
     telemetryById: fleetTelemetryById,
+    wsStatus: fleetWsStatus,
     refresh: refreshFleetTelemetry,
   } = useFleetTelemetry({
     enabled: !isMapModalOpen && Boolean(motorcycle?.id) && (isFleetUser || motorcycles.length > 1),
     pollIntervalMs: 15_000,
+    realtime: isFleetMultiMode,
+    onRealtimeBatch: isFleetMultiMode ? handleRealtimeFleetBatch : undefined,
   });
 
   const triggerRadarFeedback = useCallback(() => {
@@ -357,6 +422,142 @@ export default function DashboardPage() {
       ? locationState.data.motion.heading
       : undefined;
 
+  const activeTelemetryForRanking =
+    locationState.status === "ok" ? locationState.data : null;
+
+  // Build ranked & filtered fleet marker items for multi-vehicle real-time map
+  const { fleetMarkers, fleetMovingCount, fleetTotalWithGpsCount } = useMemo(() => {
+    if (!isFleetMultiMode || motorcycles.length === 0) {
+      return {
+        fleetMarkers: [] as FleetMapMarkerItem[],
+        fleetMovingCount: 0,
+        fleetTotalWithGpsCount: 0,
+      };
+    }
+
+    const ranked = rankFleetVehicles(
+      motorcycles,
+      fleetTelemetryById,
+      selectedVehicleId,
+      activeTelemetryForRanking,
+      true,
+    );
+
+    const allWithCoords: FleetMapMarkerItem[] = [];
+    for (const item of ranked) {
+      const vid = item.vehicle.id;
+      if (!vid) continue;
+
+      const isSelected = vid === selectedVehicleId;
+      const batch = fleetTelemetryById[vid];
+
+      let lat: number | undefined;
+      let lng: number | undefined;
+      let heading: number | undefined;
+
+      if (
+        isSelected &&
+        activeTelemetryForRanking &&
+        isValidCoordinate(
+          activeTelemetryForRanking.position.latitude,
+          activeTelemetryForRanking.position.longitude,
+        )
+      ) {
+        lat = activeTelemetryForRanking.position.latitude;
+        lng = activeTelemetryForRanking.position.longitude;
+        heading = activeTelemetryForRanking.motion?.heading;
+      } else if (
+        batch?.position &&
+        isValidCoordinate(batch.position.latitude, batch.position.longitude)
+      ) {
+        lat = batch.position.latitude;
+        lng = batch.position.longitude;
+        heading = batch.motion?.heading;
+      } else if (
+        item.vehicle.last_position &&
+        isValidCoordinate(
+          item.vehicle.last_position.latitude,
+          item.vehicle.last_position.longitude,
+        )
+      ) {
+        lat = item.vehicle.last_position.latitude;
+        lng = item.vehicle.last_position.longitude;
+        heading = batch?.motion?.heading;
+      }
+
+      if (lat === undefined || lng === undefined || !isValidCoordinate(lat, lng)) {
+        continue;
+      }
+
+      allWithCoords.push({
+        id: vid,
+        latitude: lat,
+        longitude: lng,
+        heading,
+        speed: item.speed,
+        plate: item.plate,
+        label: item.displayName,
+        isMoving: item.isMoving,
+        isIgnitionOn: item.isIgnitionOn,
+        isOnline: item.isOnline,
+        hasCommunicationFailure: item.hasCommunicationFailure,
+      });
+    }
+
+    const filtered = allWithCoords.filter((m) => {
+      if (fleetMapConfig.filter === "moving") return m.isMoving;
+      if (fleetMapConfig.filter === "ignition") return m.isIgnitionOn || m.isMoving;
+      return true;
+    });
+
+    let limited = filtered;
+    const max = fleetMapConfig.maxVehicles;
+    if (max > 0 && filtered.length > max) {
+      limited = filtered.slice(0, max);
+      if (
+        selectedVehicleId &&
+        !limited.some((m) => m.id === selectedVehicleId)
+      ) {
+        const selectedFallback = allWithCoords.find((m) => m.id === selectedVehicleId);
+        if (selectedFallback) {
+          limited = [...limited.slice(0, max - 1), selectedFallback];
+        }
+      }
+    }
+
+    const movingCount = limited.filter((m) => m.isMoving).length;
+
+    return {
+      fleetMarkers: limited,
+      fleetMovingCount: movingCount,
+      fleetTotalWithGpsCount: allWithCoords.length,
+    };
+  }, [
+    isFleetMultiMode,
+    motorcycles,
+    fleetTelemetryById,
+    selectedVehicleId,
+    activeTelemetryForRanking,
+    fleetMapConfig.filter,
+    fleetMapConfig.maxVehicles,
+  ]);
+
+  // Auto-fit fleet bounds once when >= 2 vehicles appear in multi-vehicle mode
+  useEffect(() => {
+    if (!isFleetMultiMode) {
+      fleetAutoFittedRef.current = false;
+      return;
+    }
+    if (!fleetAutoFittedRef.current && fleetMarkers.length >= 2) {
+      fleetAutoFittedRef.current = true;
+      setFleetFitBoundsTrigger((n) => n + 1);
+    }
+  }, [isFleetMultiMode, fleetMarkers.length]);
+
+  const handleFitFleet = useCallback(() => {
+    setFleetFitBoundsTrigger((n) => n + 1);
+  }, []);
+
   const handleToggleAnchor = async () => {
     if (!motorcycle?.id) return;
     setAnchorBusy(true);
@@ -506,57 +707,94 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Embedded Persistent Map with 3D Pin, Smooth Regional Flight & Momentary Radar (Primary Above-the-Fold Focus) */}
+          {/* Embedded Persistent Map with 3D Pin, Smooth Regional Flight & Multi-Vehicle Fleet Mode */}
           <section
             onClick={() => {
+              if (isFleetMultiMode) return;
               if (hasVehicle) openCockpit("telemetry");
               else router.push("/dashboard/vehicles");
             }}
-            tabIndex={0}
-            role="button"
-            aria-label="Abrir cockpit de telemetria em tempo real"
+            tabIndex={isFleetMultiMode ? undefined : 0}
+            role={isFleetMultiMode ? undefined : "button"}
+            aria-label={isFleetMultiMode ? "Mapa da frota em tempo real" : "Abrir cockpit de telemetria em tempo real"}
             onKeyDown={(e) => {
+              if (isFleetMultiMode) return;
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 if (hasVehicle) openCockpit("telemetry");
                 else router.push("/dashboard/vehicles");
               }
             }}
-            className="group relative h-[400px] sm:h-[460px] cursor-pointer overflow-hidden rounded-xl bg-surface transition-all focus:outline-none focus:ring-2 focus:ring-primary"
+            className={`group relative h-[420px] sm:h-[490px] overflow-hidden rounded-xl bg-surface transition-all ${
+              isFleetMultiMode
+                ? ""
+                : "cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
+            }`}
           >
-            {/* Instância persistente: nunca desmonta na troca de veículos */}
-            <div className="absolute inset-0 pointer-events-none">
+            {/* Instância persistente: nunca desmonta na troca de veículos ou de modo */}
+            <div className={`absolute inset-0 ${isFleetMultiMode ? "" : "pointer-events-none"}`}>
               <GoogleMapView
                 position={effectiveMapPosition}
                 heading={activeHeading}
-                geofences={geofences}
-                pulseMode={activeAnchor ? "anchor" : "none"}
-                interactive={false}
+                geofences={isFleetMultiMode ? [] : geofences}
+                pulseMode={isFleetMultiMode ? "none" : activeAnchor ? "anchor" : "none"}
+                interactive={isFleetMultiMode}
+                gestureHandling="cooperative"
                 markerType="modern-pin"
                 markerTitle={motorcycleModel || "Veículo monitorado"}
-                pinVisible={Boolean(activePosition)}
-                transitionKey={vehicleTransitionKey}
-                animateOnFirstReveal
+                pinVisible={!isFleetMultiMode && Boolean(activePosition)}
+                transitionKey={isFleetMultiMode ? undefined : vehicleTransitionKey}
+                animateOnFirstReveal={!isFleetMultiMode}
                 emptyZoom={11}
-                radarScanTrigger={radarScanTrigger}
+                radarScanTrigger={isFleetMultiMode ? undefined : radarScanTrigger}
+                followPosition={!isFleetMultiMode || fleetMapConfig.followSelected}
+                fleetMarkers={isFleetMultiMode ? fleetMarkers : undefined}
+                selectedFleetVehicleId={selectedVehicleId}
+                showFleetLabels={fleetMapConfig.showLabels}
+                onFleetMarkerClick={isFleetMultiMode ? handleSelectVehicle : undefined}
+                fleetRealtimeUpdaterRef={isFleetMultiMode ? fleetRealtimeUpdaterRef : undefined}
+                fitBoundsPoints={isFleetMultiMode ? fleetMarkers : null}
+                fitBoundsTrigger={isFleetMultiMode ? fleetFitBoundsTrigger : undefined}
+                fitBoundsPadding={{ top: 72, right: 48, bottom: 130, left: 48 }}
                 showCircle={false}
                 zoom={16}
               />
             </div>
 
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/90 via-transparent to-background/30" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/85 via-transparent to-background/25" />
 
-            {/* Indicador momentâneo de varredura de radar durante troca de veículo */}
-            {hasVehicle && isRadarScanning && activePosition && (
-              <div className="pointer-events-none absolute top-4 left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-primary/50 bg-background/90 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary backdrop-blur-md shadow-lg animate-in fade-in duration-150">
+            {/* Controles configuráveis de Frota Ao Vivo (exclusivo para gerentes e admins) */}
+            {isFleetUser && hasVehicle && (
+              <FleetMapControls
+                config={fleetMapConfig}
+                onChange={handleFleetMapConfigChange}
+                wsStatus={fleetWsStatus}
+                visibleCount={fleetMarkers.length}
+                movingCount={fleetMovingCount}
+                totalWithGpsCount={fleetTotalWithGpsCount}
+                onFitFleet={handleFitFleet}
+              />
+            )}
+
+            {/* Indicador momentâneo de varredura de radar durante troca de veículo (modo foco) */}
+            {!isFleetMultiMode && hasVehicle && isRadarScanning && activePosition && (
+              <div
+                className={`pointer-events-none absolute left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-primary/50 bg-background/90 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary backdrop-blur-md shadow-lg animate-in fade-in duration-150 ${
+                  isFleetUser ? "top-16" : "top-4"
+                }`}
+              >
                 <Radar className="size-3.5 animate-spin" />
                 <span>Varredura Radar • Foco Ativo</span>
               </div>
             )}
 
             {/* Indicador sutil enquanto o mapa vazio aguarda a primeira coordenada */}
-            {!activePosition && (isLoading || isStreaming || isFetchingInitialCoords) && (
-              <div className="pointer-events-none absolute top-4 left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-md shadow-lg animate-step-enter">
+            {!activePosition && !isFleetMultiMode && (isLoading || isStreaming || isFetchingInitialCoords) && (
+              <div
+                className={`pointer-events-none absolute left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-md shadow-lg animate-step-enter ${
+                  isFleetUser ? "top-16" : "top-4"
+                }`}
+              >
                 <Radar className="size-3.5 animate-spin text-primary" />
                 <span>
                   {isLoading && !hasVehicle
@@ -566,11 +804,20 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <div className="pointer-events-auto absolute top-4 right-4 z-10 flex items-center gap-2 rounded-xl border border-border/80 bg-background/90 px-3.5 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-md shadow-lg transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (hasVehicle) openCockpit("telemetry");
+                else router.push("/dashboard/vehicles");
+              }}
+              className="pointer-events-auto absolute top-4 right-4 z-10 flex items-center gap-2 rounded-xl border border-border/80 bg-background/90 px-3.5 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-md shadow-lg transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground cursor-pointer"
+            >
               {hasVehicle ? (
                 <>
                   <Maximize2 className="size-4" />
-                  <span>Expandir Cockpit em Tempo Real</span>
+                  <span className="hidden sm:inline">Expandir Cockpit em Tempo Real</span>
+                  <span className="sm:hidden">Cockpit</span>
                 </>
               ) : (
                 <>
@@ -578,10 +825,13 @@ export default function DashboardPage() {
                   <span>Cadastrar Veículo</span>
                 </>
               )}
-            </div>
+            </button>
 
             {hasVehicle ? (
-              <div className="animate-step-enter pointer-events-auto absolute bottom-5 left-5 z-10 max-w-md rounded-xl border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-step-enter pointer-events-auto absolute bottom-5 left-5 z-10 max-w-md rounded-xl border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md"
+              >
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-2">
                     {activePosition ? (
@@ -608,9 +858,21 @@ export default function DashboardPage() {
                     {motorcyclePlate || "PLACA --"}
                   </span>
                 </div>
-                <p className="mt-1.5 font-display text-base font-bold text-foreground">
-                  {motorcycleModel}
-                </p>
+                <div className="mt-1.5 flex items-center justify-between gap-3">
+                  <p className="font-display text-base font-bold text-foreground truncate">
+                    {motorcycleModel}
+                  </p>
+                  {isFleetMultiMode && (
+                    <button
+                      type="button"
+                      onClick={() => openCockpit("telemetry")}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-primary-foreground cursor-pointer"
+                    >
+                      <Maximize2 className="size-3" />
+                      <span>Cockpit</span>
+                    </button>
+                  )}
+                </div>
                 {activePosition ? (
                   <p className="mt-0.5 text-[11px] text-muted-foreground truncate max-w-[280px]">
                     <ReverseAddress
@@ -882,6 +1144,7 @@ export default function DashboardPage() {
               isAdmin={isMaster}
               canSendCommands={allowCommands}
               initialTab={modalInitialTab}
+              initialSpeedKmh={rawSpeed}
               motorcycleInfo={{
                 model: motorcycleModel,
                 licensePlate: motorcyclePlate,

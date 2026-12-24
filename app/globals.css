@@ -581,3 +581,172 @@ input {
     animation: none;
   }
 }
+
+/* Pooled Multi-Vehicle Fleet Map Overlay (GPU compositor only) */
+.rideon-fleet-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.rideon-fleet-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform;
+  z-index: 2;
+  outline: none;
+}
+
+.rideon-fleet-marker:hover {
+  z-index: 30;
+}
+
+.rideon-fleet-marker.is-moving {
+  z-index: 8;
+}
+
+.rideon-fleet-marker.is-ignition {
+  z-index: 5;
+}
+
+.rideon-fleet-marker.is-failure {
+  z-index: 6;
+}
+
+.rideon-fleet-marker.is-selected {
+  z-index: 40;
+}
+
+.rideon-fleet-marker-core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 9999px;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rideon-fleet-marker:hover .rideon-fleet-marker-core,
+.rideon-fleet-marker.is-selected .rideon-fleet-marker-core {
+  transform: scale(1.16);
+}
+
+.rideon-fleet-marker-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid #ef251b;
+  background: rgba(239, 37, 27, 0.16);
+  box-shadow: 0 0 14px rgba(239, 37, 27, 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rideon-fleet-marker.is-selected .rideon-fleet-marker-ring {
+  opacity: 1;
+}
+
+.rideon-fleet-marker-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #71717a;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+.rideon-fleet-marker.is-ignition .rideon-fleet-marker-dot {
+  width: 13px;
+  height: 13px;
+  background: #10b981;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.6), 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.rideon-fleet-marker.is-failure .rideon-fleet-marker-dot {
+  width: 13px;
+  height: 13px;
+  background: #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.6), 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.rideon-fleet-marker-arrow {
+  display: none;
+  width: 24px;
+  height: 24px;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 6px rgba(16, 185, 129, 0.55));
+}
+
+.rideon-fleet-marker.is-moving .rideon-fleet-marker-dot {
+  display: none;
+}
+
+.rideon-fleet-marker.is-moving .rideon-fleet-marker-arrow {
+  display: block;
+}
+
+.rideon-fleet-marker.is-selected.is-moving .rideon-fleet-marker-arrow {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 8px rgba(239, 37, 27, 0.65));
+}
+
+.rideon-fleet-marker-label {
+  position: absolute;
+  left: 0;
+  top: 15px;
+  transform: translate3d(-50%, 0, 0);
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 12, 14, 0.88);
+  color: #f4f4f5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  display: none;
+}
+
+.rideon-fleet-marker.show-label .rideon-fleet-marker-label,
+.rideon-fleet-marker.is-selected .rideon-fleet-marker-label,
+.rideon-fleet-marker:hover .rideon-fleet-marker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rideon-fleet-marker.is-selected .rideon-fleet-marker-label {
+  border-color: rgba(239, 37, 27, 0.75);
+  background: rgba(24, 10, 10, 0.94);
+  color: #ffffff;
+}
+
+.rideon-fleet-marker-speed {
+  color: #34d399;
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rideon-fleet-marker-core {
+    transition: none;
+  }
+}

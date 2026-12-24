@@ -1,10 +1,35 @@
 "use client";
 
+import type { MutableRefObject } from "react";
 import { memo, useEffect, useRef, useState } from "react";
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import { calculateDistanceMeters, isValidCoordinate } from "@/lib/geo";
 import { ReverseAddress } from "@/app/components/reverse-address";
 import type { GeofenceItem, LatLngPoint } from "@/lib/types/protection";
+
+export interface FleetMapMarkerItem {
+  id: string;
+  latitude: number;
+  longitude: number;
+  heading?: number;
+  speed?: number;
+  plate: string;
+  label: string;
+  isMoving: boolean;
+  isIgnitionOn: boolean;
+  isOnline: boolean;
+  hasCommunicationFailure?: boolean;
+}
+
+export interface FleetMarkerRealtimePatch {
+  id: string;
+  latitude: number;
+  longitude: number;
+  heading?: number;
+  speed?: number;
+  isMoving?: boolean;
+  isIgnitionOn?: boolean;
+}
 
 export interface GoogleMapViewProps {
   position: {
@@ -48,6 +73,16 @@ export interface GoogleMapViewProps {
   fitBoundsPadding?: number | { top?: number; right?: number; bottom?: number; left?: number };
   /** Cor customizada da polilinha da trilha (padrão #ef251b). */
   polylineColor?: string;
+  /** Lista de marcadores da frota para exibição multi-veículo performática (DOM pooling + rAF). */
+  fleetMarkers?: ReadonlyArray<FleetMapMarkerItem>;
+  /** Veículo atualmente selecionado no modo frota multi-veículo. */
+  selectedFleetVehicleId?: string | null;
+  /** Exibe placas/velocidade nos marcadores da frota. */
+  showFleetLabels?: boolean;
+  /** Callback disparado ao clicar em um marcador da frota. */
+  onFleetMarkerClick?: (vehicleId: string) => void;
+  /** Ref opcional para empurrar patches de posição em tempo real diretamente para o overlay (sem re-render). */
+  fleetRealtimeUpdaterRef?: MutableRefObject<((patches: FleetMarkerRealtimePatch[]) => void) | null>;
   showCircle?: boolean;
   className?: string;
   onMapClick?: (coords: LatLngPoint) => void;
@@ -204,6 +239,387 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function normalizeHeadingDelta(startDeg: number, targetDeg: number): number {
+  return ((targetDeg - startDeg + 540) % 360) - 180;
+}
+
+interface FleetMarkerNode {
+  id: string;
+  el: HTMLButtonElement;
+  arrowEl: SVGSVGElement;
+  labelPlateEl: HTMLSpanElement;
+  labelSpeedEl: HTMLSpanElement;
+  currentLat: number;
+  currentLng: number;
+  startLat: number;
+  startLng: number;
+  targetLat: number;
+  targetLng: number;
+  currentHeading: number;
+  startHeading: number;
+  targetHeading: number;
+  animStart: number;
+  animDuration: number;
+  isMoving: boolean;
+  isIgnitionOn: boolean;
+  hasFailure: boolean;
+  plate: string;
+  label: string;
+  speed: number;
+}
+
+interface FleetMarkersOverlayHandle {
+  setMap: (map: google.maps.Map | null) => void;
+  sync: (
+    items: ReadonlyArray<FleetMapMarkerItem>,
+    selectedId: string | null,
+    showLabels: boolean,
+  ) => void;
+  applyRealtimePatches: (patches: FleetMarkerRealtimePatch[]) => void;
+}
+
+const FLEET_ANIM_DURATION_MS = 850;
+const FLEET_SNAP_DISTANCE_M = 5000;
+const FLEET_CULL_MARGIN_PX = 80;
+
+function createFleetMarkersOverlay(
+  onMarkerClick: (vehicleId: string) => void,
+): FleetMarkersOverlayHandle {
+  class RideOnFleetMarkersOverlay extends google.maps.OverlayView {
+    private containerEl: HTMLDivElement | null = null;
+    private nodes = new Map<string, FleetMarkerNode>();
+    private pendingItems: ReadonlyArray<FleetMapMarkerItem> = [];
+    private selectedId: string | null = null;
+    private showLabels = true;
+    private rafId = 0;
+
+    onAdd() {
+      const container = document.createElement("div");
+      container.className = "rideon-fleet-layer";
+      this.containerEl = container;
+      const panes = this.getPanes();
+      panes?.overlayMouseTarget.appendChild(container);
+
+      if (this.pendingItems.length > 0) {
+        this.sync(this.pendingItems, this.selectedId, this.showLabels);
+      }
+    }
+
+    draw() {
+      this.renderFrame(performance.now());
+    }
+
+    onRemove() {
+      this.stopLoop();
+      this.nodes.forEach((node) => {
+        node.el.remove();
+      });
+      this.nodes.clear();
+      if (this.containerEl?.parentNode) {
+        this.containerEl.parentNode.removeChild(this.containerEl);
+      }
+      this.containerEl = null;
+    }
+
+    private stopLoop() {
+      if (this.rafId !== 0) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+    }
+
+    private startLoopIfNeeded() {
+      if (this.rafId !== 0) return;
+      const tick = (now: number) => {
+        this.rafId = 0;
+        const stillAnimating = this.renderFrame(now);
+        if (stillAnimating) {
+          this.rafId = requestAnimationFrame(tick);
+        }
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    private updateNodeClasses(node: FleetMarkerNode) {
+      const isSelected = Boolean(this.selectedId && node.id === this.selectedId);
+      node.el.classList.toggle("is-selected", isSelected);
+      node.el.classList.toggle("is-moving", node.isMoving);
+      node.el.classList.toggle("is-ignition", node.isIgnitionOn && !node.hasFailure);
+      node.el.classList.toggle("is-failure", node.hasFailure);
+      node.el.classList.toggle("show-label", this.showLabels);
+
+      node.el.setAttribute(
+        "aria-label",
+        `${node.label || node.plate} • ${
+          node.isMoving ? `${Math.round(node.speed)} km/h` : node.isIgnitionOn ? "Ignição ligada" : "Estacionado"
+        }`,
+      );
+      node.el.title = `${node.label || node.plate} (${node.plate})`;
+
+      if (node.labelPlateEl.textContent !== node.plate) {
+        node.labelPlateEl.textContent = node.plate;
+      }
+      const speedText = node.isMoving && node.speed > 0 ? `${Math.round(node.speed)}km/h` : "";
+      if (node.labelSpeedEl.textContent !== speedText) {
+        node.labelSpeedEl.textContent = speedText;
+      }
+      node.labelSpeedEl.style.display = speedText ? "inline" : "none";
+    }
+
+    private createNode(item: FleetMapMarkerItem): FleetMarkerNode {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "rideon-fleet-marker";
+      el.innerHTML = `
+        <span class="rideon-fleet-marker-core">
+          <span class="rideon-fleet-marker-ring"></span>
+          <span class="rideon-fleet-marker-dot"></span>
+          <svg class="rideon-fleet-marker-arrow" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14 2L24 23L14 18.2L4 23L14 2Z" fill="#10b981" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="rideon-fleet-marker-label">
+          <span class="rideon-fleet-marker-plate"></span>
+          <span class="rideon-fleet-marker-speed"></span>
+        </span>
+      `;
+
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onMarkerClick(item.id);
+      });
+      el.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+      });
+
+      const arrowEl = el.querySelector(".rideon-fleet-marker-arrow") as SVGSVGElement;
+      const labelPlateEl = el.querySelector(".rideon-fleet-marker-plate") as HTMLSpanElement;
+      const labelSpeedEl = el.querySelector(".rideon-fleet-marker-speed") as HTMLSpanElement;
+
+      const heading = Number.isFinite(item.heading) ? (item.heading as number) : 0;
+
+      const node: FleetMarkerNode = {
+        id: item.id,
+        el,
+        arrowEl,
+        labelPlateEl,
+        labelSpeedEl,
+        currentLat: item.latitude,
+        currentLng: item.longitude,
+        startLat: item.latitude,
+        startLng: item.longitude,
+        targetLat: item.latitude,
+        targetLng: item.longitude,
+        currentHeading: heading,
+        startHeading: heading,
+        targetHeading: heading,
+        animStart: 0,
+        animDuration: 0,
+        isMoving: item.isMoving,
+        isIgnitionOn: item.isIgnitionOn,
+        hasFailure: Boolean(item.hasCommunicationFailure),
+        plate: item.plate,
+        label: item.label,
+        speed: item.speed ?? 0,
+      };
+
+      this.updateNodeClasses(node);
+      arrowEl.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+      this.containerEl?.appendChild(el);
+      return node;
+    }
+
+    private setNodeTarget(
+      node: FleetMarkerNode,
+      lat: number,
+      lng: number,
+      heading: number | undefined,
+      now: number,
+    ) {
+      const dist = calculateDistanceMeters(node.currentLat, node.currentLng, lat, lng);
+      const nextHeading = heading !== undefined && Number.isFinite(heading) ? heading : node.targetHeading;
+      const headingDiff = Math.abs(normalizeHeadingDelta(node.currentHeading, nextHeading));
+
+      if (dist < 0.5 && headingDiff < 1) {
+        return false;
+      }
+
+      if (dist > FLEET_SNAP_DISTANCE_M) {
+        node.currentLat = lat;
+        node.currentLng = lng;
+        node.startLat = lat;
+        node.startLng = lng;
+        node.targetLat = lat;
+        node.targetLng = lng;
+        node.currentHeading = nextHeading;
+        node.startHeading = nextHeading;
+        node.targetHeading = nextHeading;
+        node.animDuration = 0;
+        node.arrowEl.style.transform = `rotate(${nextHeading.toFixed(1)}deg)`;
+        return false;
+      }
+
+      node.startLat = node.currentLat;
+      node.startLng = node.currentLng;
+      node.targetLat = lat;
+      node.targetLng = lng;
+      node.startHeading = node.currentHeading;
+      node.targetHeading = nextHeading;
+      node.animStart = now;
+      node.animDuration = FLEET_ANIM_DURATION_MS;
+      return true;
+    }
+
+    sync(
+      items: ReadonlyArray<FleetMapMarkerItem>,
+      selectedId: string | null,
+      showLabels: boolean,
+    ) {
+      this.pendingItems = items;
+      this.selectedId = selectedId;
+      this.showLabels = showLabels;
+
+      if (!this.containerEl) return;
+
+      const now = performance.now();
+      const nextIds = new Set<string>();
+      let needsAnimation = false;
+
+      for (const item of items) {
+        if (!isValidCoordinate(item.latitude, item.longitude)) continue;
+        nextIds.add(item.id);
+        let node = this.nodes.get(item.id);
+        if (!node) {
+          node = this.createNode(item);
+          this.nodes.set(item.id, node);
+        } else {
+          node.isMoving = item.isMoving;
+          node.isIgnitionOn = item.isIgnitionOn;
+          node.hasFailure = Boolean(item.hasCommunicationFailure);
+          node.plate = item.plate;
+          node.label = item.label;
+          node.speed = item.speed ?? 0;
+          if (this.setNodeTarget(node, item.latitude, item.longitude, item.heading, now)) {
+            needsAnimation = true;
+          }
+          this.updateNodeClasses(node);
+        }
+      }
+
+      for (const [id, node] of this.nodes.entries()) {
+        if (!nextIds.has(id)) {
+          node.el.remove();
+          this.nodes.delete(id);
+        }
+      }
+
+      this.renderFrame(now);
+      if (needsAnimation) {
+        this.startLoopIfNeeded();
+      }
+    }
+
+    applyRealtimePatches(patches: FleetMarkerRealtimePatch[]) {
+      if (!this.containerEl || patches.length === 0) return;
+      const now = performance.now();
+      let needsAnimation = false;
+
+      for (const patch of patches) {
+        const node = this.nodes.get(patch.id);
+        if (!node) continue;
+        if (!isValidCoordinate(patch.latitude, patch.longitude)) continue;
+
+        if (patch.isMoving !== undefined) node.isMoving = patch.isMoving;
+        if (patch.isIgnitionOn !== undefined) node.isIgnitionOn = patch.isIgnitionOn;
+        if (patch.speed !== undefined) node.speed = patch.speed;
+
+        if (this.setNodeTarget(node, patch.latitude, patch.longitude, patch.heading, now)) {
+          needsAnimation = true;
+        }
+        this.updateNodeClasses(node);
+      }
+
+      this.renderFrame(now);
+      if (needsAnimation) {
+        this.startLoopIfNeeded();
+      }
+    }
+
+    private renderFrame(now: number): boolean {
+      if (!this.containerEl) return false;
+      const projection = this.getProjection();
+      const map = this.getMap() as google.maps.Map | null;
+      if (!projection || !map) return false;
+
+      const mapDiv = map.getDiv();
+      const viewW = mapDiv ? mapDiv.clientWidth : 1200;
+      const viewH = mapDiv ? mapDiv.clientHeight : 800;
+      const isVisibleTab =
+        typeof document === "undefined" || document.visibilityState === "visible";
+
+      let anyAnimating = false;
+
+      this.nodes.forEach((node) => {
+        if (node.animDuration > 0 && isVisibleTab) {
+          const rawT = Math.min(1, (now - node.animStart) / node.animDuration);
+          const eased = easeOutCubic(rawT);
+          node.currentLat = node.startLat + (node.targetLat - node.startLat) * eased;
+          node.currentLng = node.startLng + (node.targetLng - node.startLng) * eased;
+          const deltaH = normalizeHeadingDelta(node.startHeading, node.targetHeading);
+          node.currentHeading = node.startHeading + deltaH * eased;
+          node.arrowEl.style.transform = `rotate(${node.currentHeading.toFixed(1)}deg)`;
+
+          if (rawT >= 1) {
+            node.animDuration = 0;
+            node.currentLat = node.targetLat;
+            node.currentLng = node.targetLng;
+            node.currentHeading = node.targetHeading;
+          } else {
+            anyAnimating = true;
+          }
+        } else if (node.animDuration > 0 && !isVisibleTab) {
+          // Snap silently while tab is hidden to avoid stale animations on return
+          node.animDuration = 0;
+          node.currentLat = node.targetLat;
+          node.currentLng = node.targetLng;
+          node.currentHeading = node.targetHeading;
+          node.arrowEl.style.transform = `rotate(${node.currentHeading.toFixed(1)}deg)`;
+        }
+
+        const px = projection.fromLatLngToDivPixel(
+          new google.maps.LatLng(node.currentLat, node.currentLng),
+        );
+        if (!px) {
+          node.el.style.display = "none";
+          return;
+        }
+
+        // Viewport culling
+        if (
+          px.x < -FLEET_CULL_MARGIN_PX ||
+          px.x > viewW + FLEET_CULL_MARGIN_PX ||
+          px.y < -FLEET_CULL_MARGIN_PX ||
+          px.y > viewH + FLEET_CULL_MARGIN_PX
+        ) {
+          node.el.style.display = "none";
+          return;
+        }
+
+        node.el.style.display = "flex";
+        node.el.style.transform = `translate3d(${px.x.toFixed(1)}px, ${px.y.toFixed(1)}px, 0)`;
+      });
+
+      return anyAnimating;
+    }
+  }
+
+  return new RideOnFleetMarkersOverlay();
+}
+
 function GoogleMapViewInner({
   position,
   heading = 0,
@@ -229,6 +645,11 @@ function GoogleMapViewInner({
   fitBoundsTrigger,
   fitBoundsPadding,
   polylineColor = "#ef251b",
+  fleetMarkers,
+  selectedFleetVehicleId = null,
+  showFleetLabels = true,
+  onFleetMarkerClick,
+  fleetRealtimeUpdaterRef,
   showCircle = false,
   className,
   onMapClick,
@@ -240,6 +661,8 @@ function GoogleMapViewInner({
   const googleMapInstance = useRef<google.maps.Map | null>(null);
   const markerInstance = useRef<google.maps.Marker | null>(null);
   const modernPinOverlayRef = useRef<ModernPinOverlayHandle | null>(null);
+  const fleetOverlayRef = useRef<FleetMarkersOverlayHandle | null>(null);
+  const onFleetMarkerClickRef = useRef(onFleetMarkerClick);
   const originMarkerInstance = useRef<google.maps.Marker | null>(null);
   const circleInstance = useRef<google.maps.Circle | null>(null);
   const pulseCircleInstance = useRef<google.maps.Circle | null>(null);
@@ -269,6 +692,7 @@ function GoogleMapViewInner({
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
+    onFleetMarkerClickRef.current = onFleetMarkerClick;
     initialPropsRef.current = {
       position,
       zoom,
@@ -278,7 +702,7 @@ function GoogleMapViewInner({
       interactive,
       gestureHandling,
     };
-  }, [onMapClick, position, zoom, emptyZoom, pinVisible, animateOnFirstReveal, interactive, gestureHandling]);
+  }, [onMapClick, onFleetMarkerClick, position, zoom, emptyZoom, pinVisible, animateOnFirstReveal, interactive, gestureHandling]);
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -401,6 +825,10 @@ function GoogleMapViewInner({
         modernPinOverlayRef.current.setMap(null);
         modernPinOverlayRef.current = null;
       }
+      if (fleetOverlayRef.current) {
+        fleetOverlayRef.current.setMap(null);
+        fleetOverlayRef.current = null;
+      }
       if (markerInstance.current) {
         markerInstance.current.setMap(null);
         markerInstance.current = null;
@@ -484,8 +912,11 @@ function GoogleMapViewInner({
       pendingSwitchAnimRef.current = true;
     }
 
+    const hasFleetMode = Array.isArray(fleetMarkers) && fleetMarkers.length > 0;
     const hasValidPos =
-      pinVisible && isValidCoordinate(position.latitude, position.longitude);
+      !hasFleetMode &&
+      pinVisible &&
+      isValidCoordinate(position.latitude, position.longitude);
 
     if (!hasValidPos) {
       modernPinOverlayRef.current?.update({ lat: 0, lng: 0 }, false);
@@ -714,7 +1145,64 @@ function GoogleMapViewInner({
     followPosition,
     showCircle,
     zoom,
+    fleetMarkers,
   ]);
+
+  // Sincroniza overlay pooled de múltiplos veículos da frota
+  useEffect(() => {
+    const map = googleMapInstance.current;
+    if (!mapReady || !map || typeof google === "undefined" || !google.maps) return;
+
+    const isFleetActive = Array.isArray(fleetMarkers) && fleetMarkers.length > 0;
+    if (!isFleetActive) {
+      if (fleetOverlayRef.current) {
+        fleetOverlayRef.current.setMap(null);
+        fleetOverlayRef.current = null;
+      }
+      if (fleetRealtimeUpdaterRef) {
+        fleetRealtimeUpdaterRef.current = null;
+      }
+      return;
+    }
+
+    if (!fleetOverlayRef.current) {
+      const overlay = createFleetMarkersOverlay((vehicleId) => {
+        onFleetMarkerClickRef.current?.(vehicleId);
+      });
+      overlay.setMap(map);
+      fleetOverlayRef.current = overlay;
+    }
+
+    fleetOverlayRef.current.sync(fleetMarkers, selectedFleetVehicleId, showFleetLabels);
+
+    if (fleetRealtimeUpdaterRef) {
+      fleetRealtimeUpdaterRef.current = (patches) => {
+        fleetOverlayRef.current?.applyRealtimePatches(patches);
+      };
+    }
+
+    if (!hasInitializedCameraRef.current && fleetMarkers.length > 0) {
+      const firstValid = fleetMarkers.find((m) => isValidCoordinate(m.latitude, m.longitude));
+      if (firstValid) {
+        hasInitializedCameraRef.current = true;
+        map.setCenter({ lat: firstValid.latitude, lng: firstValid.longitude });
+        if (fleetMarkers.length === 1) {
+          map.setZoom(zoom ?? 15);
+        }
+      }
+    } else if (followPosition && selectedFleetVehicleId && !cameraRafRef.current) {
+      const selected = fleetMarkers.find((m) => m.id === selectedFleetVehicleId);
+      if (selected && isValidCoordinate(selected.latitude, selected.longitude)) {
+        map.panTo({ lat: selected.latitude, lng: selected.longitude });
+      }
+    }
+
+    return () => {
+      if (fleetRealtimeUpdaterRef) {
+        fleetRealtimeUpdaterRef.current = null;
+      }
+    };
+  }, [mapReady, fleetMarkers, selectedFleetVehicleId, showFleetLabels, fleetRealtimeUpdaterRef, followPosition, zoom]);
 
   // Enquadra o trajeto completo no mapa quando `fitBoundsTrigger` é incrementado
   useEffect(() => {

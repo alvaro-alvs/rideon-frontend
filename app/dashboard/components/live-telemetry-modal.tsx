@@ -7,6 +7,8 @@ import {
   BatteryCharging,
   Compass,
   Info,
+  Loader2,
+  LocateFixed,
   MapPin,
   MapPinOff,
   PanelRightClose,
@@ -14,6 +16,7 @@ import {
   Radar,
   Radio,
   RefreshCw,
+  Route,
   Share2,
   ShieldAlert,
   Wifi,
@@ -28,9 +31,10 @@ import { CommandControlPanel } from "./command-control-modal";
 import { ShareLinkPanel } from "./share-link-modal";
 import { GeofenceQuickPanel } from "./geofence-panel";
 import { useMotorcycleLocation } from "@/hooks/use-motorcycle-location";
-import { isValidCoordinate } from "@/lib/geo";
+import { calculateDistanceMeters, isValidCoordinate } from "@/lib/geo";
 import { consumeNdjsonStream } from "@/lib/ndjson-stream";
-import type { TripItem, TripPoint } from "@/lib/trip-format";
+import { resolveWsUrl } from "@/lib/ws-url";
+import { formatCompactDistance, formatTimeShort, type TripItem, type TripPoint } from "@/lib/trip-format";
 import type { GeofenceEventItem, GeofenceItem } from "@/lib/types/protection";
 import type { CommunicationFailure } from "@/lib/types/communication";
 import type { TripPlaybackStatus } from "./trip-playback-overlay";
@@ -46,7 +50,26 @@ const TripPlaybackOverlay = dynamic(
 );
 
 const EMPTY_GEOFENCES: ReadonlyArray<GeofenceItem> = [];
+const EMPTY_HISTORY: ReadonlyArray<{ latitude: number; longitude: number }> = [];
 const PLAYBACK_FIT_PADDING = { top: 76, right: 56, bottom: 215, left: 56 };
+const CURRENT_ROUTE_FIT_PADDING = { top: 72, right: 56, bottom: 110, left: 56 };
+const MOVING_SPEED_THRESHOLD_KMH = 3;
+const MAX_CURRENT_ROUTE_POINTS = 5000;
+
+interface CurrentRoutePoint {
+  latitude: number;
+  longitude: number;
+  speed?: number;
+  heading?: number;
+  timestamp?: string;
+}
+
+interface CurrentTripApiResponse {
+  active?: boolean;
+  in_motion?: boolean;
+  source?: string;
+  trip?: TripItem | null;
+}
 
 interface LiveTelemetryModalProps {
   isOpen: boolean;
@@ -55,6 +78,7 @@ interface LiveTelemetryModalProps {
   isAdmin?: boolean;
   canSendCommands?: boolean;
   initialTab?: "telemetry" | "geofences" | "commands" | "share";
+  initialSpeedKmh?: number;
   motorcycleInfo?: {
     model: string;
     licensePlate: string;
@@ -115,6 +139,7 @@ function LiveTelemetryModalContent({
   isAdmin = false,
   canSendCommands = false,
   initialTab = "telemetry",
+  initialSpeedKmh = 0,
   motorcycleInfo = { model: "Honda CG 160", licensePlate: "ABC1234" },
 }: LiveTelemetryModalProps) {
   const locationState = useMotorcycleLocation(motorcycleId);
@@ -124,7 +149,6 @@ function LiveTelemetryModalContent({
   >("connecting");
 
   const [telemetry, setTelemetry] = useState<TelemetryPoint>(NEUTRAL_POSITION);
-  const [history, setHistory] = useState<Array<{ latitude: number; longitude: number }>>([]);
   const [geofences, setGeofences] = useState<GeofenceItem[]>([]);
   const [events, setEvents] = useState<GeofenceEventItem[]>([]);
   const [breachBanner, setBreachBanner] = useState<string | null>(null);
@@ -135,6 +159,179 @@ function LiveTelemetryModalContent({
   const effectiveTab = !canSendCommands && activeTab === "commands" ? "telemetry" : activeTab;
   const [panelOpen, setPanelOpen] = useState(true);
   const seededRef = useRef(false);
+
+  // Current route since last stop state (auto-enabled when opened in motion)
+  const [showCurrentRoute, setShowCurrentRoute] = useState<boolean>(
+    (initialSpeedKmh ?? 0) >= MOVING_SPEED_THRESHOLD_KMH,
+  );
+  const userToggledCurrentRouteRef = useRef(false);
+  const currentRouteFetchedRef = useRef(false);
+  const [currentRouteLoading, setCurrentRouteLoading] = useState(false);
+  const [currentRoutePoints, setCurrentRoutePoints] = useState<CurrentRoutePoint[]>([]);
+  const [currentRouteOrigin, setCurrentRouteOrigin] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [currentRouteStartedAt, setCurrentRouteStartedAt] = useState<string | null>(null);
+  const [currentRouteDistanceMeters, setCurrentRouteDistanceMeters] = useState(0);
+  const [currentRouteFitTrigger, setCurrentRouteFitTrigger] = useState(0);
+  const [currentRouteInMotion, setCurrentRouteInMotion] = useState(
+    (initialSpeedKmh ?? 0) >= MOVING_SPEED_THRESHOLD_KMH,
+  );
+  const currentRouteAbortRef = useRef<AbortController | null>(null);
+  const liveBufferedPointsRef = useRef<CurrentRoutePoint[]>([]);
+
+  const appendCurrentRoutePoint = useCallback((point: TelemetryPoint) => {
+    const lat = point.position?.latitude;
+    const lng = point.position?.longitude;
+    if (!isValidCoordinate(lat, lng)) return;
+
+    const entry: CurrentRoutePoint = {
+      latitude: lat,
+      longitude: lng,
+      speed: point.motion?.speed,
+      heading: point.motion?.heading,
+      timestamp: point.timestamp,
+    };
+
+    const buf = liveBufferedPointsRef.current;
+    const lastBuf = buf[buf.length - 1];
+    if (!lastBuf || lastBuf.latitude !== lat || lastBuf.longitude !== lng) {
+      buf.push(entry);
+      if (buf.length > 500) buf.shift();
+    }
+
+    setCurrentRoutePoints((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.latitude === lat && last.longitude === lng) {
+        return prev;
+      }
+      if (last) {
+        const d = calculateDistanceMeters(last.latitude, last.longitude, lat, lng);
+        if (d >= 1 && d < 50_000) {
+          setCurrentRouteDistanceMeters((curr) => curr + d);
+        }
+      }
+      const next = prev.length >= MAX_CURRENT_ROUTE_POINTS ? prev.slice(-(MAX_CURRENT_ROUTE_POINTS - 1)) : prev;
+      return [...next, entry];
+    });
+
+    setCurrentRouteOrigin((prev) => prev ?? { latitude: lat, longitude: lng });
+    if (point.motion?.speed != null && point.motion.speed >= MOVING_SPEED_THRESHOLD_KMH) {
+      setCurrentRouteInMotion(true);
+      if (!userToggledCurrentRouteRef.current) {
+        setShowCurrentRoute(true);
+      }
+    }
+  }, []);
+
+  const fetchCurrentRoute = useCallback(
+    async (targetId: string) => {
+      currentRouteAbortRef.current?.abort();
+      const controller = new AbortController();
+      currentRouteAbortRef.current = controller;
+      setCurrentRouteLoading(true);
+      currentRouteFetchedRef.current = true;
+
+      try {
+        const res = await fetch(
+          `/api/motorcycles/${encodeURIComponent(targetId)}/trips/current`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        if (!res.ok || controller.signal.aborted) return;
+
+        const payload = (await res.json()) as CurrentTripApiResponse;
+        if (controller.signal.aborted) return;
+
+        const inMotion = Boolean(payload.in_motion);
+        setCurrentRouteInMotion(inMotion);
+
+        if (payload.active && payload.trip) {
+          const t = payload.trip;
+          const rawCoords =
+            Array.isArray(t.coordinates) && t.coordinates.length > 0
+              ? t.coordinates
+              : [t.origin, t.destination].filter(Boolean);
+
+          const basePoints: CurrentRoutePoint[] = rawCoords
+            .filter((p): p is TripPoint => Boolean(p) && isValidCoordinate(p.latitude, p.longitude))
+            .map((p) => ({
+              latitude: p.latitude,
+              longitude: p.longitude,
+              speed: p.speed,
+              heading: p.heading,
+              timestamp: p.timestamp,
+            }));
+
+          // Merge any live packets received while the request was in flight
+          const lastBase = basePoints[basePoints.length - 1];
+          const lastBaseTs = lastBase?.timestamp ? Date.parse(lastBase.timestamp) : 0;
+          let extraDist = 0;
+
+          for (const livePt of liveBufferedPointsRef.current) {
+            const liveTs = livePt.timestamp ? Date.parse(livePt.timestamp) : 0;
+            if (lastBaseTs > 0 && liveTs > 0 && liveTs <= lastBaseTs) continue;
+            const prev = basePoints[basePoints.length - 1];
+            if (prev && prev.latitude === livePt.latitude && prev.longitude === livePt.longitude) {
+              continue;
+            }
+            if (prev) {
+              const d = calculateDistanceMeters(prev.latitude, prev.longitude, livePt.latitude, livePt.longitude);
+              if (d >= 1 && d < 50_000) extraDist += d;
+            }
+            basePoints.push(livePt);
+          }
+
+          if (basePoints.length > 0) {
+            setCurrentRoutePoints(basePoints.slice(-MAX_CURRENT_ROUTE_POINTS));
+            setCurrentRouteOrigin({
+              latitude: basePoints[0].latitude,
+              longitude: basePoints[0].longitude,
+            });
+            setCurrentRouteStartedAt(t.started_at || basePoints[0].timestamp || null);
+            setCurrentRouteDistanceMeters(Math.max(0, (t.distance_meters ?? 0) + extraDist));
+          }
+
+          if (!userToggledCurrentRouteRef.current && inMotion) {
+            setShowCurrentRoute(true);
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      } finally {
+        if (!controller.signal.aborted) {
+          setCurrentRouteLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const handleToggleCurrentRoute = useCallback(() => {
+    userToggledCurrentRouteRef.current = true;
+    setShowCurrentRoute((prev) => {
+      const next = !prev;
+      if (next && motorcycleId && !currentRouteFetchedRef.current) {
+        void fetchCurrentRoute(motorcycleId);
+      } else if (next && currentRoutePoints.length === 0 && motorcycleId) {
+        void fetchCurrentRoute(motorcycleId);
+      }
+      return next;
+    });
+  }, [motorcycleId, currentRoutePoints.length, fetchCurrentRoute]);
+
+  useEffect(() => {
+    if (!motorcycleId) return;
+    currentRouteFetchedRef.current = false;
+    liveBufferedPointsRef.current = [];
+    const timer = window.setTimeout(() => {
+      void fetchCurrentRoute(motorcycleId);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      currentRouteAbortRef.current?.abort();
+    };
+  }, [motorcycleId, fetchCurrentRoute]);
 
   // Trip streaming playback state (reuses the live GoogleMapView instance)
   const [activeTrip, setActiveTrip] = useState<TripItem | null>(null);
@@ -269,16 +466,16 @@ function LiveTelemetryModalContent({
     if (locationState.status === "ok" && !seededRef.current) {
       seededRef.current = true;
       setTelemetry(locationState.data);
+      const speed = locationState.data.motion?.speed ?? 0;
+      if (speed >= MOVING_SPEED_THRESHOLD_KMH && !userToggledCurrentRouteRef.current) {
+        setShowCurrentRoute(true);
+        setCurrentRouteInMotion(true);
+      }
       if (isValidCoordinate(locationState.data.position.latitude, locationState.data.position.longitude)) {
-        setHistory([
-          {
-            latitude: locationState.data.position.latitude,
-            longitude: locationState.data.position.longitude,
-          },
-        ]);
+        appendCurrentRoutePoint(locationState.data);
       }
     }
-  }, [locationState]);
+  }, [locationState, appendCurrentRoutePoint]);
 
   const loadGeofenceData = useCallback(async () => {
     if (!motorcycleId) return;
@@ -305,39 +502,6 @@ function LiveTelemetryModalContent({
   const intentionalCloseRef = useRef(false);
   const retryCountRef = useRef(0);
   const [reconnectTrigger, setReconnectTrigger] = useState(0);
-
-  function resolveWsUrl(token: string): string {
-    const envWs = process.env.NEXT_PUBLIC_WS_URL;
-    if (typeof window !== "undefined") {
-      const isHttps = window.location.protocol === "https:";
-      const protocol = isHttps ? "wss:" : "ws:";
-
-      if (envWs) {
-        try {
-          const parsed = new URL(envWs, window.location.origin);
-          if (
-            window.location.hostname !== "localhost" &&
-            window.location.hostname !== "127.0.0.1" &&
-            (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-          ) {
-            parsed.hostname = window.location.hostname;
-          }
-          if (isHttps && parsed.protocol === "ws:") {
-            parsed.protocol = "wss:";
-          }
-          parsed.searchParams.set("token", token);
-          return parsed.toString();
-        } catch {
-          // fallback
-        }
-      }
-
-      const host = window.location.hostname || "localhost";
-      return `${protocol}//${host}:8080/ws?token=${encodeURIComponent(token)}`;
-    }
-
-    return `${envWs || "ws://localhost:8080/ws"}?token=${encodeURIComponent(token)}`;
-  }
 
   function mapToTelemetry(raw: Record<string, unknown>): TelemetryPoint | null {
     const pos = (raw.Position || raw.position) as Record<string, unknown> | undefined;
@@ -456,13 +620,7 @@ function LiveTelemetryModalContent({
 
             setTelemetry(mapped);
             if (isValidCoordinate(mapped.position.latitude, mapped.position.longitude)) {
-              setHistory((prev) => [
-                ...prev.slice(-49),
-                {
-                  latitude: mapped.position.latitude,
-                  longitude: mapped.position.longitude,
-                },
-              ]);
+              appendCurrentRoutePoint(mapped);
             }
           } catch {
             // ignore parse noise
@@ -514,7 +672,7 @@ function LiveTelemetryModalContent({
         ws.close();
       }
     };
-  }, [motorcycleId, reconnectTrigger]);
+  }, [motorcycleId, reconnectTrigger, appendCurrentRoutePoint]);
 
   useEffect(() => {
     if (!motorcycleId) return;
@@ -536,16 +694,7 @@ function LiveTelemetryModalContent({
             const nextTime = mapped.timestamp ? new Date(mapped.timestamp).getTime() : Date.now();
             return nextTime >= prevTime ? mapped : prev;
           });
-          setHistory((prev) => {
-            const last = prev[prev.length - 1];
-            if (!last || last.latitude !== mapped.position.latitude || last.longitude !== mapped.position.longitude) {
-              return [
-                ...prev.slice(-49),
-                { latitude: mapped.position.latitude, longitude: mapped.position.longitude },
-              ];
-            }
-            return prev;
-          });
+          appendCurrentRoutePoint(mapped);
         }
       } catch {
         // silent
@@ -558,7 +707,7 @@ function LiveTelemetryModalContent({
       active = false;
       clearInterval(interval);
     };
-  }, [motorcycleId]);
+  }, [motorcycleId, appendCurrentRoutePoint]);
 
   const handleToggleAnchor = async () => {
     if (!motorcycleId) return;
@@ -777,19 +926,96 @@ function LiveTelemetryModalContent({
                 <GoogleMapView
                   position={mapPosition}
                   heading={mapHeading}
-                  originPosition={playbackOriginPoint}
-                  originTitle="Partida do trajeto"
-                  history={isPlaybackActive ? playbackPoints : history}
+                  originPosition={
+                    isPlaybackActive
+                      ? playbackOriginPoint
+                      : showCurrentRoute
+                        ? currentRouteOrigin
+                        : null
+                  }
+                  originTitle={
+                    isPlaybackActive
+                      ? "Partida do trajeto"
+                      : "Ponto de partida (última parada)"
+                  }
+                  history={
+                    isPlaybackActive
+                      ? playbackPoints
+                      : showCurrentRoute
+                        ? currentRoutePoints
+                        : EMPTY_HISTORY
+                  }
                   geofences={isPlaybackActive ? EMPTY_GEOFENCES : geofences}
                   pulseMode={isPlaybackActive ? "none" : pulseMode}
                   polylineColor={isPlaybackActive ? "#38bdf8" : "#ef251b"}
                   followPosition={!isPlaybackActive || playbackStatus === "streaming"}
-                  fitBoundsPoints={isPlaybackActive ? playbackPoints : null}
-                  fitBoundsTrigger={fitBoundsTrigger}
-                  fitBoundsPadding={PLAYBACK_FIT_PADDING}
+                  fitBoundsPoints={
+                    isPlaybackActive
+                      ? playbackPoints
+                      : showCurrentRoute
+                        ? currentRoutePoints
+                        : null
+                  }
+                  fitBoundsTrigger={
+                    isPlaybackActive ? fitBoundsTrigger : currentRouteFitTrigger
+                  }
+                  fitBoundsPadding={
+                    isPlaybackActive ? PLAYBACK_FIT_PADDING : CURRENT_ROUTE_FIT_PADDING
+                  }
                   transitionKey={isPlaybackActive ? undefined : liveReturnTrigger}
                   gestureHandling="greedy"
                 />
+
+                {/* Top-Right Current Route Toggle Pill (hidden during saved trip playback) */}
+                {!isPlaybackActive && (
+                  <div className="pointer-events-none absolute top-3 right-3 z-20 flex items-center gap-1.5 max-w-[calc(100%-24px)]">
+                    <button
+                      type="button"
+                      onClick={handleToggleCurrentRoute}
+                      aria-pressed={showCurrentRoute}
+                      title="Exibir ou ocultar o trajeto desde a última parada"
+                      className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold shadow-lg backdrop-blur-md transition cursor-pointer ${
+                        showCurrentRoute
+                          ? "border-emerald-400/60 bg-zinc-950/90 text-emerald-100 ring-1 ring-emerald-400/30"
+                          : "border-white/15 bg-zinc-950/80 text-zinc-200 hover:border-primary/60 hover:bg-zinc-900/90"
+                      }`}
+                    >
+                      {currentRouteLoading ? (
+                        <Loader2 className="size-3.5 animate-spin text-emerald-400" />
+                      ) : (
+                        <Route
+                          className={`size-3.5 ${
+                            showCurrentRoute ? "text-emerald-400" : "text-primary"
+                          }`}
+                        />
+                      )}
+                      <span>Trajeto atual</span>
+                      {showCurrentRoute && (
+                        <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                          {currentRoutePoints.length > 0
+                            ? currentRouteDistanceMeters >= 10
+                              ? formatCompactDistance(currentRouteDistanceMeters)
+                              : currentRouteStartedAt
+                                ? `Desde ${formatTimeShort(currentRouteStartedAt)}`
+                                : "Ativo"
+                            : "Aguardando saída"}
+                        </span>
+                      )}
+                    </button>
+
+                    {showCurrentRoute && currentRoutePoints.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentRouteFitTrigger((n) => n + 1)}
+                        title="Enquadrar percurso atual no mapa"
+                        className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/15 bg-zinc-950/85 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 shadow-lg backdrop-blur-md transition hover:border-emerald-400/60 hover:text-white cursor-pointer"
+                      >
+                        <LocateFixed className="size-3.5 text-emerald-400" />
+                        <span className="hidden sm:inline">Enquadrar</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Floating Lazy-Loaded Recent Trips Gadget */}
                 <RecentTripsGadget
@@ -936,6 +1162,53 @@ function LiveTelemetryModalContent({
                         </strong>
                       </div>
                     </div>
+
+                    {/* Synced toggle card for current trip route since last stop */}
+                    <button
+                      type="button"
+                      onClick={handleToggleCurrentRoute}
+                      aria-pressed={showCurrentRoute}
+                      className={`w-full rounded-xl border p-3 text-left transition cursor-pointer ${
+                        showCurrentRoute
+                          ? "border-emerald-500/45 bg-emerald-500/10"
+                          : "border-border bg-background/50 hover:border-primary/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {currentRouteLoading ? (
+                            <Loader2 className="size-4 shrink-0 animate-spin text-emerald-400" />
+                          ) : (
+                            <Route
+                              className={`size-4 shrink-0 ${
+                                showCurrentRoute ? "text-emerald-400" : "text-muted-foreground"
+                              }`}
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-foreground">
+                              Trajeto do percurso atual
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {showCurrentRoute && currentRouteStartedAt
+                                ? `Desde ${formatTimeShort(currentRouteStartedAt)} • ${formatCompactDistance(currentRouteDistanceMeters)}`
+                                : currentRouteInMotion
+                                  ? "Em movimento • desde a última parada"
+                                  : "Exibir percurso desde a última parada"}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                            showCurrentRoute
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {showCurrentRoute ? "Ativo" : "Off"}
+                        </span>
+                      </div>
+                    </button>
                   </div>
                 )}
 
