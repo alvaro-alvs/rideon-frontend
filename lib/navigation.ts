@@ -9,12 +9,13 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   UserCog,
   Users,
   type LucideIcon,
 } from "lucide-react";
 
-import { isManager, isMasterAdmin } from "@/lib/auth";
+import { isManager, isMasterAdmin, isSecurityAdmin } from "@/lib/auth";
 
 export type NavGroup = "features" | "management";
 
@@ -160,6 +161,15 @@ export function getNavigationSections(
             keywords: ["faturas", "cobrancas", "planos", "pagamentos", "billing"],
           },
           {
+            id: "security-audit",
+            label: "Segurança & Acessos",
+            href: "/admin/security",
+            icon: ShieldCheck,
+            badge: "Auditoria",
+            description: "Auditoria de logins, IPs, geolocalização e dispositivos conectados",
+            keywords: ["login", "auditoria", "ip", "dispositivos", "sessoes", "seguranca", "vpn"],
+          },
+          {
             id: "managers",
             label: "Gerentes",
             href: "/admin/managers",
@@ -272,6 +282,19 @@ export function getNavigationSections(
             description: "Cobranças, faturas e planos da sua carteira",
             keywords: ["faturas", "cobrancas", "planos", "pagamentos"],
           },
+          ...(isSecurityAdmin(role)
+            ? [
+                {
+                  id: "security-audit",
+                  label: "Segurança & Acessos",
+                  href: "/admin/security",
+                  icon: ShieldCheck,
+                  badge: "Auditoria",
+                  description: "Auditoria de logins, IPs, geolocalização e dispositivos conectados",
+                  keywords: ["login", "auditoria", "ip", "dispositivos", "sessoes", "seguranca", "vpn"],
+                },
+              ]
+            : []),
           {
             id: "tenants",
             label: "Organizações",

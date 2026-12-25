@@ -7,6 +7,8 @@ export const SESSION_COOKIE = "rideon_access_token";
 export const SESSION_MAX_AGE = 60 * 60 * 8;
 export const REFRESH_COOKIE = "rideon_refresh_token";
 export const REFRESH_MAX_AGE = 60 * 60 * 24 * 7;
+export const DEVICE_ID_COOKIE = "rideon_device_id";
+export const DEVICE_ID_MAX_AGE = 60 * 60 * 24 * 365;
 export const PENDING_RIDER_COOKIE = "rideon_pending_rider";
 export const PENDING_RIDER_MAX_AGE = 60 * 30;
 
@@ -75,6 +77,19 @@ export function isPlatformOrTenantAdmin(role: UserRole | string | undefined): bo
 
 export function isMasterAdmin(role: UserRole | string | undefined): boolean {
   return role === "admin" || role === "platform_admin";
+}
+
+/**
+ * Security, login audit, session revocation, and IP radar are restricted
+ * strictly to Master Admins and Tenant Admins (never managers, operators, or riders).
+ */
+export function isSecurityAdmin(role: UserRole | string | undefined): boolean {
+  return (
+    role === "admin" ||
+    role === "platform_admin" ||
+    role === "tenant_owner" ||
+    role === "tenant_admin"
+  );
 }
 
 export function isManager(role: UserRole | string | undefined): boolean {
@@ -260,16 +275,95 @@ export function isValidVehicleRegistration(
   );
 }
 
+export function buildClientForwardHeaders(
+  request?: Request | NextRequest,
+  deviceId?: string,
+): Record<string, string> {
+  const out: Record<string, string> = {
+    "X-Client-Platform": "web",
+  };
+  if (deviceId) {
+    out["X-Device-ID"] = deviceId;
+  }
+  const bffSecret = process.env.BFF_INTERNAL_SECRET?.trim();
+  if (bffSecret) {
+    out["X-BFF-Secret"] = bffSecret;
+  }
+  if (!request) return out;
+
+  const h = request.headers;
+  const fwd = h.get("x-forwarded-for");
+  const cfIP = h.get("cf-connecting-ip");
+  const realIP = h.get("x-real-ip");
+  const clientIP = cfIP || realIP || (fwd ? fwd.split(",")[0]?.trim() : "");
+  if (clientIP) out["X-Client-IP"] = clientIP;
+  if (fwd) out["X-Forwarded-For"] = fwd;
+  if (cfIP) out["CF-Connecting-IP"] = cfIP;
+  const ua = h.get("user-agent");
+  if (ua) out["User-Agent"] = ua;
+
+  for (const key of [
+    "cf-ipcity",
+    "cf-region",
+    "cf-region-code",
+    "cf-ipcountry",
+    "cf-iplatitude",
+    "cf-iplongitude",
+    "x-vercel-ip-city",
+    "x-vercel-ip-country-region",
+    "x-vercel-ip-country",
+    "x-vercel-ip-latitude",
+    "x-vercel-ip-longitude",
+    "x-appengine-city",
+    "x-appengine-region",
+    "x-appengine-country",
+    "x-appengine-citylatlong",
+  ]) {
+    const val = h.get(key);
+    if (val) out[key] = val;
+  }
+  return out;
+}
+
+export function getOrCreateDeviceIdFromRequest(request: Request): {
+  deviceId: string;
+  isNew: boolean;
+} {
+  const cookieHeader = request.headers.get("cookie") || "";
+  const match = cookieHeader.match(/(?:^|;\s*)rideon_device_id=([^;]+)/);
+  if (match && match[1]) {
+    return { deviceId: decodeURIComponent(match[1]), isNew: false };
+  }
+  return { deviceId: crypto.randomUUID(), isNew: true };
+}
+
+export function applyDeviceCookie(response: NextResponse, deviceId: string) {
+  const isProduction = process.env.NODE_ENV === "production";
+  response.cookies.set({
+    name: DEVICE_ID_COOKIE,
+    value: deviceId,
+    maxAge: DEVICE_ID_MAX_AGE,
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax",
+    path: "/",
+  });
+}
+
 export async function callAuthApi(
   endpoint: "login" | "register" | "lookup" | "claim" | "change-password" | string,
   payload: Record<string, unknown>,
   token?: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<ApiResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    };
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -314,6 +408,7 @@ export async function callAuthenticatedApi(
   token: string,
   payload?: Record<string, unknown>,
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "POST",
+  extraHeaders?: Record<string, string>,
 ): Promise<ApiResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -324,6 +419,7 @@ export async function callAuthenticatedApi(
       headers: {
         Authorization: `Bearer ${token}`,
         ...(payload ? { "Content-Type": "application/json" } : {}),
+        ...extraHeaders,
       },
       signal: controller.signal,
       cache: "no-store",
@@ -377,14 +473,20 @@ export function hasRefreshToken(data: Record<string, unknown> | null): data is {
   return typeof data?.refresh_token === "string" && data.refresh_token.length > 0;
 }
 
-export async function refreshAccessToken(refreshToken: string): Promise<ApiResult> {
+export async function refreshAccessToken(
+  refreshToken: string,
+  extraHeaders?: Record<string, string>,
+): Promise<ApiResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(`${getApiUrl()}/api/v1/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...extraHeaders,
+      },
       body: JSON.stringify({ refresh_token: refreshToken }),
       signal: controller.signal,
       cache: "no-store",

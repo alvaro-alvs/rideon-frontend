@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   applyAuthCookies,
+  applyDeviceCookie,
+  buildClientForwardHeaders,
   callApiMe,
   callAuthApi,
+  getOrCreateDeviceIdFromRequest,
   getPublicError,
   getUserRole,
   hasAccessToken,
@@ -28,8 +31,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const { deviceId, isNew: isNewDeviceCookie } = getOrCreateDeviceIdFromRequest(request);
+  const forwardHeaders = buildClientForwardHeaders(request, deviceId);
+
   try {
-    const { response, data } = await callAuthApi("claim", payload);
+    const { response, data } = await callAuthApi("claim", payload, undefined, forwardHeaders);
 
     if (!response.ok || !data) {
       const errMsg =
@@ -74,6 +80,9 @@ export async function POST(request: Request) {
       refreshToken: hasRefreshToken(data) ? data.refresh_token : undefined,
       role,
     });
+    if (isNewDeviceCookie) {
+      applyDeviceCookie(successResponse, deviceId);
+    }
 
     return successResponse;
   } catch (error) {

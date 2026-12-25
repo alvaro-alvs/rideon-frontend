@@ -3,8 +3,10 @@ import type { NextRequest } from "next/server";
 
 import {
   applyAuthCookies,
+  buildClientForwardHeaders,
   callAuthenticatedApi,
   clearAuthCookies,
+  DEVICE_ID_COOKIE,
   getSessionOrRefresh,
 } from "@/lib/auth";
 
@@ -25,11 +27,13 @@ export async function proxyAuthenticatedApi(
   }
 
   try {
+    const deviceId = request.cookies.get(DEVICE_ID_COOKIE)?.value;
     const { response, data } = await callAuthenticatedApi(
       endpoint,
       session.token,
       body,
       method,
+      buildClientForwardHeaders(request, deviceId),
     );
 
     if (!response.ok) {

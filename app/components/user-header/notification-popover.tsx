@@ -135,8 +135,10 @@ const VALID_CLIENT_ALERT_TYPES = new Set([
   "gps_blind_exit",
   "power_off",
   "vehicle_stopped",
-  // Notificações administrativas
+  // Notificações administrativas e de segurança de conta
   "customer_registration",
+  "security_new_device",
+  "security_high_risk",
 ]);
 
 function isRelevantClientNotification(item: BackendAlert): boolean {
@@ -182,7 +184,9 @@ function resolveAlertCategory(type: string): NotificationItem["type"] {
     type === "hard_braking" ||
     type === "hard_acceleration" ||
     type === "harsh_cornering" ||
-    type === "door_open"
+    type === "door_open" ||
+    type === "security_new_device" ||
+    type === "security_high_risk"
   ) {
     return "alert";
   }
@@ -251,6 +255,10 @@ function resolveAlertTitle(item: BackendAlert): string {
       return "Veículo Parado • Trajeto Salvo";
     case "customer_registration":
       return "Novo Cadastro Solicitado";
+    case "security_new_device":
+      return "Novo Dispositivo Conectado";
+    case "security_high_risk":
+      return "Alerta de Segurança no Acesso";
     default:
       return item.message ? item.message.split(":")[0] : "Notificação";
   }
@@ -259,6 +267,12 @@ function resolveAlertTitle(item: BackendAlert): string {
 function resolveAlertLink(item: Pick<BackendAlert, "type" | "motorcycle_id">): string | undefined {
   if (item.type === "customer_registration") {
     return "/admin/customers?filter=pending";
+  }
+  if (item.type === "security_new_device") {
+    return "/dashboard/settings#seguranca";
+  }
+  if (item.type === "security_high_risk") {
+    return "/admin/security";
   }
   if (item.motorcycle_id && item.motorcycle_id !== ZERO_UUID) {
     return `/dashboard?vehicle=${item.motorcycle_id}`;

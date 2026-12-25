@@ -632,7 +632,7 @@ function GoogleMapViewInner({
   pulseMode = "none",
   zoom,
   interactive = true,
-  gestureHandling = "auto",
+  gestureHandling = "greedy",
   markerType = "arrow",
   markerTitle,
   pinVisible = true,

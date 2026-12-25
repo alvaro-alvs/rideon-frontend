@@ -11,6 +11,7 @@ import {
   isKnownRole,
   isMasterAdmin,
   isPlatformOrTenantAdmin,
+  isSecurityAdmin,
   isTokenExpired,
   refreshAccessToken,
   REFRESH_COOKIE,
@@ -182,6 +183,13 @@ export async function proxy(request: NextRequest) {
         );
         return finalizeResponse(forbiddenRes);
       }
+      if (pathname.startsWith("/api/admin/security") && !isSecurityAdmin(role)) {
+        const forbiddenRes = NextResponse.json(
+          { message: "Acesso restrito a administradores.", code: "FORBIDDEN" },
+          { status: 403 },
+        );
+        return finalizeResponse(forbiddenRes);
+      }
     }
 
     if (refreshed) {
@@ -262,6 +270,19 @@ export async function proxy(request: NextRequest) {
 
       // Master Admin specific access: /admin/managers is restricted to platform admins
       if (pathname.startsWith("/admin/managers") && !isMasterAdmin(role)) {
+        const redirectRes = NextResponse.redirect(new URL("/dashboard", request.url));
+        if (refreshed) {
+          applyAuthCookies(redirectRes, {
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+            role,
+          });
+        }
+        return finalizeResponse(redirectRes);
+      }
+
+      // Security & Login Audit: strictly Master Admin + Tenant Admin (never managers or riders)
+      if (pathname.startsWith("/admin/security") && !isSecurityAdmin(role)) {
         const redirectRes = NextResponse.redirect(new URL("/dashboard", request.url));
         if (refreshed) {
           applyAuthCookies(redirectRes, {

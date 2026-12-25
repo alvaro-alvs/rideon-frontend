@@ -26,6 +26,7 @@ import {
 
 import { DashboardShell } from "@/app/components/dashboard-shell";
 import { useTenant } from "@/app/components/tenant-provider";
+import { ConnectedDevicesCard } from "./components/connected-devices-card";
 import { notifyAuthChange, useCurrentUser } from "@/hooks/use-current-user";
 import { isMasterAdmin, isManager, isPlatformOrTenantAdmin, type UserRole } from "@/lib/auth";
 import { cleanPhone, formatPhone, validatePhone } from "@/lib/phone";
@@ -721,6 +722,8 @@ export default function SettingsPage() {
                 </button>
               </div>
             </div>
+
+            <ConnectedDevicesCard />
           </motion.div>
         )}
 

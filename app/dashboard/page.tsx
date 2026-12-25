@@ -727,7 +727,7 @@ export default function DashboardPage() {
             }}
             className={`group relative h-[420px] sm:h-[490px] overflow-hidden rounded-xl bg-surface transition-all ${
               isFleetMultiMode
-                ? ""
+                ? "overscroll-contain"
                 : "cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
             }`}
           >
@@ -739,7 +739,7 @@ export default function DashboardPage() {
                 geofences={isFleetMultiMode ? [] : geofences}
                 pulseMode={isFleetMultiMode ? "none" : activeAnchor ? "anchor" : "none"}
                 interactive={isFleetMultiMode}
-                gestureHandling="cooperative"
+                gestureHandling="greedy"
                 markerType="modern-pin"
                 markerTitle={motorcycleModel || "Veículo monitorado"}
                 pinVisible={!isFleetMultiMode && Boolean(activePosition)}

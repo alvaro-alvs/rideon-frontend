@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 
 import {
   applyAuthCookies,
+  applyDeviceCookie,
+  buildClientForwardHeaders,
   callAuthApi,
   callApiMe,
   extractErrorCode,
+  getOrCreateDeviceIdFromRequest,
   getPublicError,
   getUserRole,
   hasAccessToken,
@@ -41,8 +44,11 @@ export async function POST(request: Request) {
     authBody.type = rawPayload.type;
   }
 
+  const { deviceId, isNew: isNewDeviceCookie } = getOrCreateDeviceIdFromRequest(request);
+  const forwardHeaders = buildClientForwardHeaders(request, deviceId);
+
   try {
-    const { response, data } = await callAuthApi("login", authBody);
+    const { response, data } = await callAuthApi("login", authBody, undefined, forwardHeaders);
 
     if (!response.ok) {
       const code = extractErrorCode(data);
@@ -50,6 +56,15 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             message: "Sua conta aguarda aprovação do seu Gestor.",
+            code,
+          },
+          { status: 403 },
+        );
+      }
+      if (code === "DEVICE_BLOCKED") {
+        return NextResponse.json(
+          {
+            message: "Este dispositivo foi bloqueado pelo administrador. Entre em contato com o suporte.",
             code,
           },
           { status: 403 },
@@ -118,6 +133,9 @@ export async function POST(request: Request) {
       refreshToken: hasRefreshToken(data) ? data.refresh_token : undefined,
       role,
     });
+    if (isNewDeviceCookie) {
+      applyDeviceCookie(result, deviceId);
+    }
 
     return result;
   } catch {
