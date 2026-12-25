@@ -779,24 +779,24 @@ export default function DashboardPage() {
             {/* Indicador momentâneo de varredura de radar durante troca de veículo (modo foco) */}
             {!isFleetMultiMode && hasVehicle && isRadarScanning && activePosition && (
               <div
-                className={`pointer-events-none absolute left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-primary/50 bg-background/90 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary backdrop-blur-md shadow-lg animate-in fade-in duration-150 ${
-                  isFleetUser ? "top-16" : "top-4"
+                className={`pointer-events-none absolute left-2.5 sm:left-4 z-10 inline-flex max-w-[calc(100%-20px)] sm:max-w-none items-center gap-2 rounded-xl border border-primary/50 bg-background/90 px-2.5 sm:px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary backdrop-blur-md shadow-lg animate-in fade-in duration-150 ${
+                  isFleetUser ? "top-13 sm:top-16" : "top-2.5 sm:top-4"
                 }`}
               >
-                <Radar className="size-3.5 animate-spin" />
-                <span>Varredura Radar • Foco Ativo</span>
+                <Radar className="size-3.5 shrink-0 animate-spin" />
+                <span className="truncate">Varredura Radar • Foco Ativo</span>
               </div>
             )}
 
             {/* Indicador sutil enquanto o mapa vazio aguarda a primeira coordenada */}
             {!activePosition && !isFleetMultiMode && (isLoading || isStreaming || isFetchingInitialCoords) && (
               <div
-                className={`pointer-events-none absolute left-4 z-10 inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-md shadow-lg animate-step-enter ${
-                  isFleetUser ? "top-16" : "top-4"
+                className={`pointer-events-none absolute left-2.5 sm:left-4 z-10 inline-flex max-w-[calc(100%-20px)] sm:max-w-none items-center gap-2 rounded-xl border border-border/80 bg-background/85 px-2.5 sm:px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-md shadow-lg animate-step-enter ${
+                  isFleetUser ? "top-13 sm:top-16" : "top-2.5 sm:top-4"
                 }`}
               >
-                <Radar className="size-3.5 animate-spin text-primary" />
-                <span>
+                <Radar className="size-3.5 shrink-0 animate-spin text-primary" />
+                <span className="truncate">
                   {isLoading && !hasVehicle
                     ? "Carregando mapa e localizando veículo..."
                     : "Localizando veículo selecionado..."}
@@ -811,17 +811,17 @@ export default function DashboardPage() {
                 if (hasVehicle) openCockpit("telemetry");
                 else router.push("/dashboard/vehicles");
               }}
-              className="pointer-events-auto absolute top-4 right-4 z-10 flex items-center gap-2 rounded-xl border border-border/80 bg-background/90 px-3.5 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-md shadow-lg transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground cursor-pointer"
+              className="pointer-events-auto absolute top-2.5 right-2.5 sm:top-4 sm:right-4 z-10 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap rounded-xl border border-border/80 bg-background/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-muted-foreground backdrop-blur-md shadow-lg transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground cursor-pointer"
             >
               {hasVehicle ? (
                 <>
-                  <Maximize2 className="size-4" />
+                  <Maximize2 className="size-3.5 sm:size-4 shrink-0" />
                   <span className="hidden sm:inline">Expandir Cockpit em Tempo Real</span>
                   <span className="sm:hidden">Cockpit</span>
                 </>
               ) : (
                 <>
-                  <Plus className="size-4" />
+                  <Plus className="size-3.5 sm:size-4 shrink-0" />
                   <span>Cadastrar Veículo</span>
                 </>
               )}
@@ -830,21 +830,21 @@ export default function DashboardPage() {
             {hasVehicle ? (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="animate-step-enter pointer-events-auto absolute bottom-5 left-5 z-10 max-w-md rounded-xl border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md"
+                className="animate-step-enter pointer-events-auto absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-auto sm:max-w-md z-10 rounded-xl border border-border/80 bg-background/95 p-3 sm:p-4 shadow-xl backdrop-blur-md"
               >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 sm:gap-4">
+                  <div className="flex min-w-0 items-center gap-2">
                     {activePosition ? (
-                      <span className="relative flex size-2.5">
+                      <span className="relative flex size-2.5 shrink-0">
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                         <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
                       </span>
                     ) : isFetchingInitialCoords ? (
-                      <RefreshCw className="size-3.5 animate-spin text-primary" />
+                      <RefreshCw className="size-3.5 shrink-0 animate-spin text-primary" />
                     ) : (
-                      <MapPinOff className="size-3.5 text-amber-400" />
+                      <MapPinOff className="size-3.5 shrink-0 text-amber-400" />
                     )}
-                    <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                    <p className="truncate text-[11px] sm:text-xs font-bold uppercase tracking-wider text-primary">
                       {activePosition
                         ? hasLiveCoords
                           ? "Localização • GPS"
@@ -854,27 +854,27 @@ export default function DashboardPage() {
                           : "Aguardando Sinal GPS"}
                     </p>
                   </div>
-                  <span className="rounded bg-secondary px-2 py-0.5 font-mono text-xs font-bold text-foreground">
+                  <span className="shrink-0 rounded bg-secondary px-2 py-0.5 font-mono text-[11px] sm:text-xs font-bold text-foreground">
                     {motorcyclePlate || "PLACA --"}
                   </span>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between gap-3">
-                  <p className="font-display text-base font-bold text-foreground truncate">
+                <div className="mt-1 sm:mt-1.5 flex items-center justify-between gap-2 sm:gap-3">
+                  <p className="min-w-0 font-display text-sm sm:text-base font-bold text-foreground truncate">
                     {motorcycleModel}
                   </p>
                   {isFleetMultiMode && (
                     <button
                       type="button"
                       onClick={() => openCockpit("telemetry")}
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-primary-foreground cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary/15 px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-primary-foreground cursor-pointer"
                     >
-                      <Maximize2 className="size-3" />
+                      <Maximize2 className="size-3 shrink-0" />
                       <span>Cockpit</span>
                     </button>
                   )}
                 </div>
                 {activePosition ? (
-                  <p className="mt-0.5 text-[11px] text-muted-foreground truncate max-w-[280px]">
+                  <p className="mt-0.5 text-[11px] text-muted-foreground truncate sm:max-w-[320px]">
                     <ReverseAddress
                       latitude={activePosition.latitude}
                       longitude={activePosition.longitude}
@@ -902,7 +902,7 @@ export default function DashboardPage() {
             ) : isLoading || isStreaming ? (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-5 left-5 z-10 w-[260px] rounded-xl border border-border/70 bg-background/85 p-4 shadow-xl backdrop-blur-md space-y-2.5"
+                className="pointer-events-none absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-auto sm:w-[260px] z-10 rounded-xl border border-border/70 bg-background/85 p-3 sm:p-4 shadow-xl backdrop-blur-md space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="h-3 w-28 rounded bg-white/10 rideon-shimmer" />
@@ -915,7 +915,7 @@ export default function DashboardPage() {
               <Link
                 href="/dashboard/vehicles"
                 onClick={(e) => e.stopPropagation()}
-                className="group/btn pointer-events-auto absolute bottom-5 left-5 z-10 flex items-center gap-3.5 rounded-xl border border-primary/60 bg-background/95 p-4 shadow-xl backdrop-blur-md transition-all hover:border-primary hover:bg-primary hover:text-primary-foreground"
+                className="group/btn pointer-events-auto absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-auto z-10 flex items-center gap-3 sm:gap-3.5 rounded-xl border border-primary/60 bg-background/95 p-3 sm:p-4 shadow-xl backdrop-blur-md transition-all hover:border-primary hover:bg-primary hover:text-primary-foreground"
               >
                 <div className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground">
                   <Plus className="size-5 stroke-[2.5]" />

@@ -142,24 +142,24 @@ function FleetMapControlsInner({
       ref={rootRef}
       onClick={stop}
       onDoubleClick={stop}
-      className="pointer-events-auto absolute top-4 left-4 z-20 flex flex-col items-start gap-2 max-w-[calc(100%-220px)] sm:max-w-[calc(100%-280px)]"
+      className="pointer-events-auto absolute top-2.5 left-2.5 sm:top-4 sm:left-4 z-20 flex flex-col items-start gap-1.5 sm:gap-2 max-w-[calc(100%-108px)] sm:max-w-[calc(100%-280px)]"
     >
       <div className="flex flex-wrap items-center gap-1.5">
         {/* Segmented mode switch: Frota Ao Vivo vs Foco */}
-        <div className="inline-flex items-center rounded-xl border border-border/80 bg-background/90 p-0.5 shadow-lg backdrop-blur-md">
+        <div className="inline-flex shrink-0 items-center rounded-xl border border-border/80 bg-background/90 p-0.5 shadow-lg backdrop-blur-md">
           <button
             type="button"
             onClick={(e) => {
               stop(e);
               onChange({ ...config, multiVehicle: true });
             }}
-            className={`inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[10px] px-2 py-1.5 sm:px-2.5 text-[11px] font-bold transition cursor-pointer ${
               config.multiVehicle
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Radio className={`size-3 ${config.multiVehicle && wsStatus === "connected" ? "animate-pulse" : ""}`} />
+            <Radio className={`size-3 shrink-0 ${config.multiVehicle && wsStatus === "connected" ? "animate-pulse" : ""}`} />
             <span>Frota Ao Vivo</span>
           </button>
           <button
@@ -169,13 +169,13 @@ function FleetMapControlsInner({
               setPopoverOpen(false);
               onChange({ ...config, multiVehicle: false });
             }}
-            className={`inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[10px] px-2 py-1.5 sm:px-2.5 text-[11px] font-bold transition cursor-pointer ${
               !config.multiVehicle
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Crosshair className="size-3" />
+            <Crosshair className="size-3 shrink-0" />
             <span>Foco</span>
           </button>
         </div>
@@ -223,9 +223,10 @@ function FleetMapControlsInner({
               onFitFleet();
             }}
             title="Enquadrar todos os veículos exibidos no mapa"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground shadow-lg backdrop-blur-md transition hover:border-primary/60 hover:text-foreground cursor-pointer"
+            aria-label="Enquadrar todos os veículos exibidos no mapa"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-background/90 p-1.5 sm:px-2.5 sm:py-1.5 text-[11px] font-semibold text-muted-foreground shadow-lg backdrop-blur-md transition hover:border-primary/60 hover:text-foreground cursor-pointer"
           >
-            <LocateFixed className="size-3.5 text-primary" />
+            <LocateFixed className="size-3.5 shrink-0 text-primary" />
             <span className="hidden sm:inline">Enquadrar frota</span>
           </button>
         )}
@@ -239,13 +240,14 @@ function FleetMapControlsInner({
               setPopoverOpen((prev) => !prev);
             }}
             aria-expanded={popoverOpen}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold shadow-lg backdrop-blur-md transition cursor-pointer ${
+            aria-label="Configurar exibição da frota"
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border p-1.5 sm:px-2.5 sm:py-1.5 text-[11px] font-semibold shadow-lg backdrop-blur-md transition cursor-pointer ${
               popoverOpen
                 ? "border-primary/70 bg-primary/15 text-foreground"
                 : "border-border/80 bg-background/90 text-muted-foreground hover:border-primary/60 hover:text-foreground"
             }`}
           >
-            <SlidersHorizontal className="size-3.5" />
+            <SlidersHorizontal className="size-3.5 shrink-0" />
             <span className="hidden sm:inline">Configurar</span>
           </button>
         )}
@@ -255,7 +257,7 @@ function FleetMapControlsInner({
       {config.multiVehicle && popoverOpen && (
         <div
           onClick={stop}
-          className="w-[272px] rounded-2xl border border-border/90 bg-card/95 p-3.5 text-foreground shadow-2xl backdrop-blur-xl space-y-3.5 animate-in fade-in zoom-in-95 duration-150"
+          className="w-[min(272px,calc(100vw-3rem))] sm:w-[272px] rounded-2xl border border-border/90 bg-card/95 p-3.5 text-foreground shadow-2xl backdrop-blur-xl space-y-3.5 animate-in fade-in zoom-in-95 duration-150"
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">

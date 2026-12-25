@@ -773,6 +773,10 @@ function GoogleMapViewInner({
           gestureHandling: initInteractive ? initGestureHandling : "none",
           keyboardShortcuts: initInteractive,
           zoomControl: initInteractive,
+          zoomControlOptions: {
+            position: google.maps.ControlPosition.RIGHT_CENTER,
+          },
+          cameraControl: false,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
@@ -859,6 +863,10 @@ function GoogleMapViewInner({
       gestureHandling: interactive ? gestureHandling : "none",
       keyboardShortcuts: interactive,
       zoomControl: interactive,
+      zoomControlOptions: {
+        position: google.maps.ControlPosition.RIGHT_CENTER,
+      },
+      cameraControl: false,
     });
 
     if (clickListenerRef.current) {
