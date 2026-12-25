@@ -382,7 +382,10 @@ export async function callAuthApi(
   }
 }
 
-export async function callApiMe(token: string): Promise<ApiResult> {
+export async function callApiMe(
+  token: string,
+  extraHeaders?: Record<string, string>,
+): Promise<ApiResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -392,6 +395,7 @@ export async function callApiMe(token: string): Promise<ApiResult> {
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
+        ...extraHeaders,
       },
       signal: controller.signal,
       cache: "no-store",
@@ -527,7 +531,11 @@ export async function getSessionOrRefresh(
   // Tenta renovação transparente através do refresh token
   if (refreshToken) {
     try {
-      const { response, data } = await refreshAccessToken(refreshToken);
+      const deviceId = request.cookies.get(DEVICE_ID_COOKIE)?.value;
+      const { response, data } = await refreshAccessToken(
+        refreshToken,
+        buildClientForwardHeaders(request, deviceId),
+      );
       if (response.ok && hasAccessToken(data)) {
         const newAccessToken = data.access_token;
         const newRefreshToken = hasRefreshToken(data)

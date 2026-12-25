@@ -3,8 +3,11 @@ import type { NextRequest } from "next/server";
 
 import {
   applyAuthCookies,
+  applyDeviceCookie,
+  buildClientForwardHeaders,
   callApiMe,
   clearAuthCookies,
+  DEVICE_ID_COOKIE,
   getUserRole,
   hasAccessToken,
   hasRefreshToken,
@@ -40,6 +43,10 @@ export async function proxy(request: NextRequest) {
   const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
   const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
   const roleCookie = request.cookies.get(ROLE_COOKIE)?.value;
+  const existingDeviceId = request.cookies.get(DEVICE_ID_COOKIE)?.value;
+  const deviceId = existingDeviceId || crypto.randomUUID();
+  const forwardHeaders = buildClientForwardHeaders(request, deviceId);
+  const shouldSetDeviceCookie = !existingDeviceId && Boolean(sessionToken || refreshToken);
   let role: string = isKnownRole(roleCookie) ? roleCookie : "rider";
   // Role resolved from the backend because the cookie was missing/invalid.
   // Persisted on the outgoing response so we don't hit /auth/me every request.
@@ -52,7 +59,7 @@ export async function proxy(request: NextRequest) {
   const ensureRole = async (token: string) => {
     if (isKnownRole(roleCookie) || resolvedRole) return role;
     try {
-      const { response, data } = await callApiMe(token);
+      const { response, data } = await callApiMe(token, forwardHeaders);
       if (response.ok && data) {
         role = getUserRole(data);
         resolvedRole = role;
@@ -70,6 +77,9 @@ export async function proxy(request: NextRequest) {
       path: "/",
       sameSite: "lax",
     });
+    if (shouldSetDeviceCookie) {
+      applyDeviceCookie(res, deviceId);
+    }
     if (resolvedRole) {
       res.cookies.set({
         name: ROLE_COOKIE,
@@ -109,7 +119,7 @@ export async function proxy(request: NextRequest) {
 
     if (refreshToken) {
       try {
-        const { response, data } = await refreshAccessToken(refreshToken);
+        const { response, data } = await refreshAccessToken(refreshToken, forwardHeaders);
         if (response.ok && hasAccessToken(data)) {
           await ensureRole(data.access_token);
           const redirectRes = NextResponse.redirect(new URL(getUserHome(), request.url));
@@ -143,7 +153,7 @@ export async function proxy(request: NextRequest) {
     if (!currentToken || isTokenExpired(currentToken)) {
       if (refreshToken) {
         try {
-          const { response, data } = await refreshAccessToken(refreshToken);
+          const { response, data } = await refreshAccessToken(refreshToken, forwardHeaders);
           if (response.ok && hasAccessToken(data)) {
             refreshed = true;
             newAccessToken = data.access_token;
@@ -227,7 +237,7 @@ export async function proxy(request: NextRequest) {
     if (!currentToken || isTokenExpired(currentToken)) {
       if (refreshToken) {
         try {
-          const { response, data } = await refreshAccessToken(refreshToken);
+          const { response, data } = await refreshAccessToken(refreshToken, forwardHeaders);
           if (response.ok && hasAccessToken(data)) {
             refreshed = true;
             newAccessToken = data.access_token;

@@ -3,8 +3,11 @@ import type { NextRequest } from "next/server";
 
 import {
   applyAuthCookies,
+  applyDeviceCookie,
+  buildClientForwardHeaders,
   callApiMe,
   clearAuthCookies,
+  DEVICE_ID_COOKIE,
   extractErrorCode,
   getUserRole,
   hasAccessToken,
@@ -26,12 +29,15 @@ import {
 export async function GET(request: NextRequest) {
   let token = request.cookies.get(SESSION_COOKIE)?.value;
   const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  const existingDeviceId = request.cookies.get(DEVICE_ID_COOKIE)?.value;
+  const deviceId = existingDeviceId || crypto.randomUUID();
+  const forwardHeaders = buildClientForwardHeaders(request, deviceId);
   let refreshedTokens: { accessToken: string; refreshToken?: string } | null = null;
 
   // 1. If access token is missing or expired, attempt transparent refresh
   if ((!token || isTokenExpired(token)) && refreshToken) {
     try {
-      const { response: refRes, data: refData } = await refreshAccessToken(refreshToken);
+      const { response: refRes, data: refData } = await refreshAccessToken(refreshToken, forwardHeaders);
       if (refRes.ok && hasAccessToken(refData)) {
         token = refData.access_token;
         refreshedTokens = {
@@ -54,19 +60,19 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    let { response, data } = await callApiMe(token);
+    let { response, data } = await callApiMe(token, forwardHeaders);
 
     // 2. If the access token was revoked/rejected with 401, try refreshing once
     if (response.status === 401 && refreshToken && !refreshedTokens) {
       try {
-        const { response: refRes, data: refData } = await refreshAccessToken(refreshToken);
+        const { response: refRes, data: refData } = await refreshAccessToken(refreshToken, forwardHeaders);
         if (refRes.ok && hasAccessToken(refData)) {
           token = refData.access_token;
           refreshedTokens = {
             accessToken: refData.access_token,
             refreshToken: hasRefreshToken(refData) ? refData.refresh_token : refreshToken,
           };
-          const retried = await callApiMe(token);
+          const retried = await callApiMe(token, forwardHeaders);
           response = retried.response;
           data = retried.data;
         }
@@ -128,6 +134,10 @@ export async function GET(request: NextRequest) {
         sameSite: "lax",
         path: "/",
       });
+    }
+
+    if (!existingDeviceId) {
+      applyDeviceCookie(successResponse, deviceId);
     }
 
     return successResponse;

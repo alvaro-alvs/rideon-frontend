@@ -113,24 +113,50 @@ export default function AdminSecurityPage() {
           fetch(`/api/admin/security/ips?${ipsQuery}`, { cache: "no-store" }),
           fetch("/api/admin/security/settings", { cache: "no-store" }),
         ]);
-        if (statsRes.ok) setStats((await statsRes.json()) as SecurityStats);
+        const failedMessages: string[] = [];
+        const captureErr = async (label: string, res: Response) => {
+          try {
+            const j = (await res.json()) as { message?: string };
+            failedMessages.push(`${label} (${res.status}): ${j?.message || "erro ao consultar API"}`);
+          } catch {
+            failedMessages.push(`${label} (${res.status})`);
+          }
+        };
+
+        if (statsRes.ok) {
+          setStats((await statsRes.json()) as SecurityStats);
+        } else {
+          await captureErr("KPIs", statsRes);
+        }
         if (sessRes.ok) {
           const j = await sessRes.json();
           setSessions(Array.isArray(j.data) ? j.data : []);
           setSessionsTotal(typeof j.total === "number" ? j.total : 0);
+        } else {
+          await captureErr("Sessões", sessRes);
         }
         if (audRes.ok) {
           const j = await audRes.json();
           setAudits(Array.isArray(j.data) ? j.data : []);
           setAuditsTotal(typeof j.total === "number" ? j.total : 0);
+        } else {
+          await captureErr("Auditoria", audRes);
         }
         if (ipRes.ok) {
           const j = await ipRes.json();
           setIps(Array.isArray(j.data) ? j.data : []);
           setIpsTotal(typeof j.total === "number" ? j.total : 0);
+        } else {
+          await captureErr("Radar de IPs", ipRes);
         }
         if (setRes.ok) {
           setSettings((await setRes.json()) as SecuritySettings);
+        } else {
+          await captureErr("Políticas", setRes);
+        }
+
+        if (failedMessages.length > 0) {
+          setError(`Falha ao carregar dados de segurança — ${failedMessages.join(" • ")}`);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Erro ao carregar dados de segurança.");
